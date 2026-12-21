@@ -31,7 +31,7 @@ export function useTheme() {
     document.documentElement.style.colorScheme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      theme === 'dark' ? '#141b3d' : '#8fb8e0'
+      theme === 'dark' ? '#111118' : '#f6f6f8'
     );
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#8fb8e0" />
+    <meta name="theme-color" content="#f6f6f8" />
     <!-- 표준 메타(mobile-web-app-capable)만으로 전체 화면 실행을 선언하고, 구형 iOS Safari(11.3 미만)를 위해
          Apple 접두어 메타도 함께 둔다. Chrome은 Apple 접두어 메타가 단독이면 deprecated 경고를 낸다. -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -43,22 +43,22 @@
       crossorigin="anonymous"
     />
     <style>
-      /* 첫 페인트 배경: 앱 CSS 로드 전 검은 화면 플래시 방지 (tokens.css --color-bg-base와 동일 값) */
+      /* 첫 페인트 배경: 앱 CSS 로드 전 화면 플래시 방지 (tokens.css --color-bg-base와 동일 값) */
       html {
-        background-color: #f7efe2;
+        background-color: #f6f6f8;
       }
       html[data-theme="dark"] {
-        background-color: #141b3d;
+        background-color: #111118;
       }
       body {
         margin: 0;
         font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
         font-size: 15px;
         line-height: 1.5;
-        color: #1e293b;
+        color: #2f2f37;
       }
       html[data-theme="dark"] body {
-        color: #e2e8f0;
+        color: #eeeef1;
       }
       .app-container {
         width: 100%;

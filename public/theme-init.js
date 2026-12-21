@@ -6,6 +6,6 @@
     }
     document.documentElement.setAttribute('data-theme', t);
     var themeColor = document.querySelector('meta[name="theme-color"]');
-    if (themeColor) themeColor.setAttribute('content', t === 'dark' ? '#141b3d' : '#8fb8e0');
+    if (themeColor) themeColor.setAttribute('content', t === 'dark' ? '#111118' : '#f6f6f8');
   } catch (e) {}
 })();

@@ -1,4 +1,4 @@
-/* 앱 셸 — 중앙 정렬 단일 컬럼 (모바일·데스크톱 공통) */
+/* 앱 셸 — 중앙 정렬 단일 컬럼 에디토리얼 시트 (모바일·데스크톱 공통) */
 .app-shell {
   position: relative;
   z-index: 1;
@@ -8,7 +8,13 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  background: color-mix(in srgb, var(--color-bg-base) 55%, transparent);
+  background: var(--color-bg-base);
+}
+
+@media (min-width: 561px) {
+  .app-shell {
+    border-inline: 1px solid var(--border-subtle);
+  }
 }
 
 .app-container {
@@ -34,13 +40,11 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--color-bg-base) 88%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--color-bg-base);
   /* transform/opacity만 애니메이션해 60fps 유지 */
   transition:
-    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.25s ease;
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
   will-change: transform, opacity;
 }
 
@@ -55,8 +59,7 @@
   padding: 0 8px;
   display: flex;
   align-items: center;
-  /* 헤더 하단 유일한 1px 구분선 */
-  border-bottom: 1px solid color-mix(in srgb, var(--color-text-default) 14%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .header-top-row {
@@ -146,8 +149,7 @@
   width: 1px;
   height: 16px;
   flex: none;
-  background: currentColor;
-  opacity: 0.2;
+  background: var(--border-subtle);
 }
 
 .brand-link {
@@ -233,8 +235,8 @@
 }
 
 .header-archive-link.is-active {
-  color: var(--brand-primary);
-  background: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  color: var(--color-text-strong);
+  background: var(--surface-hover);
 }
 
 /* 앱 설치 버튼 (헤더) */
@@ -335,6 +337,8 @@
   gap: 8px;
   height: 40px;
   padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--color-bg-base);
 }
 
 .event-badges {
@@ -350,26 +354,30 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--glass-badge-bg);
-  color: var(--glass-badge-text);
-  font-size: 11px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-badge);
+  background: var(--brand-primary);
+  color: var(--color-text-inverse);
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1.4;
-  letter-spacing: 0;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 .specialist-badge.is-ended {
   background: transparent;
-  color: var(--color-text-subtle);
+  border-color: transparent;
+  color: var(--color-text-hint);
+  font-family: var(--font-mono);
   padding-inline: 0;
 }
 
 .specialist-badge.is-upcoming {
-  border: 1px solid var(--glass-border-subtle);
+  background: var(--surface-subtle);
+  color: var(--color-text-default);
+  border: 1px solid var(--border-subtle);
 }
 
 .event-period {
@@ -381,6 +389,7 @@
   border: 0;
   background: transparent;
   color: var(--color-text-subtle);
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -498,9 +507,9 @@
   align-items: flex-start;
   margin: 16px 16px 0;
   padding: 16px;
-  border-radius: 8px;
-  background: var(--glass-badge-bg);
-  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
 }
 
 .ios-install-icon {
@@ -638,9 +647,11 @@
   align-items: center;
   margin: 0;
   padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--glass-badge-bg);
-  color: var(--glass-badge-text);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-badge);
+  background: var(--surface-subtle);
+  color: var(--color-text-strong);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -666,22 +677,7 @@
 /* 공통 버튼 라운드 */
 .glass-btn,
 .glass-btn-primary {
-  border-radius: 8px;
-}
-
-/* 어두운 네이비 베이스 위 은은한 상단 글로우 */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0 0 auto;
-  height: 420px;
-  background: radial-gradient(
-    640px 320px at 50% -60px,
-    color-mix(in srgb, var(--brand-primary) 20%, transparent),
-    transparent 70%
-  );
-  pointer-events: none;
-  z-index: 0;
+  border-radius: var(--radius-control);
 }
 
 /* 지난 썬데이 아카이브 */
@@ -689,7 +685,7 @@ body::before {
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 8px 16px 0;
+  padding: 0;
 }
 
 .archive-list {
@@ -701,46 +697,56 @@ body::before {
 .archive-item a {
   display: block;
   margin: 0;
-  padding: 16px 0;
+  padding: 20px 16px;
   border: 0;
-  border-bottom: 1px solid var(--glass-border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   color: inherit;
   text-decoration: none;
+  transition: background-color 0.1s ease-out;
 }
 
 .archive-item:last-child a {
   border-bottom: 0;
 }
 
+.archive-item a:hover {
+  background: var(--surface-hover);
+}
+
 .archive-item a:hover h2 {
-  color: var(--color-link);
+  color: var(--color-text-strong);
+}
+
+.archive-item a:hover .archive-link-label {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .archive-period {
   color: var(--color-text-hint);
+  font-family: var(--font-mono);
   font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 .archive-item h2 {
-  margin: 4px 0 8px;
+  margin: 6px 0 8px;
   color: var(--color-text-strong);
   font-size: 17px;
   font-weight: 700;
   line-height: 1.4;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .archive-link-label,
 .text-link {
   color: var(--color-link);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -753,7 +759,7 @@ body::before {
 
 .archive-empty {
   margin: 0;
-  padding: 24px 0;
+  padding: 32px 16px;
 }
 
 .source-note {
@@ -783,7 +789,8 @@ body::before {
   max-width: 560px;
   margin: 0 auto;
   padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 12px);
-  border-top: 1px solid var(--glass-border-subtle);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--color-bg-base);
 }
 
 .footer-bar {
@@ -794,9 +801,11 @@ body::before {
   gap: 4px;
   padding: 0;
   border: 0;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.45;
-  color: var(--color-text-subtle);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-hint);
 }
 
 @media (min-width: 480px) {
@@ -854,7 +863,9 @@ body::before {
 .privacy-updated {
   margin: 0;
   color: var(--color-text-hint);
+  font-family: var(--font-mono);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .privacy-title {
@@ -919,14 +930,12 @@ body::before {
   left: 50%;
   transform: translateX(-50%);
   z-index: 1200;
-  background: color-mix(in srgb, var(--toast-bg) 92%, transparent);
+  background: var(--toast-bg);
   color: var(--toast-text);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--border-strong);
   padding: 12px 24px;
-  border-radius: 12px;
-  font-size: 15px;
+  border-radius: var(--radius-card);
+  font-size: 14px;
   font-weight: 600;
   text-align: center;
   box-shadow: var(--glass-shadow-dropdown);
@@ -958,25 +967,23 @@ body::before {
   gap: 12px;
   max-width: calc(100% - 32px);
   padding: 8px 12px 8px 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: color-mix(in srgb, var(--toast-bg) 92%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-strong);
+  background: var(--toast-bg);
   box-shadow: var(--glass-shadow-dropdown);
   color: var(--toast-text);
   font-size: 14px;
   font-weight: 600;
-  animation: updateBannerIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: updateBannerIn 0.25s cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .update-banner-btn {
   min-height: 36px;
   padding: 6px 12px;
   border: 0;
-  border-radius: 8px;
-  background: var(--brand-primary);
-  color: var(--color-text-inverse);
+  border-radius: var(--radius-control);
+  background: var(--toast-text);
+  color: var(--toast-bg);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -1013,46 +1020,46 @@ dialog.push-guide-backdrop[open] {
 }
 
 dialog.push-guide-backdrop::backdrop {
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: var(--dim);
 }
 
 /* 비모달 폴백(open 속성만 사용)에서는 ::backdrop 이 그려지지 않으므로 dialog 가 직접 어둡게 덮는다 */
 dialog.push-guide-backdrop:not(:modal) {
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--dim);
 }
 
 .push-guide {
   width: 100%;
-  max-width: 380px;
+  max-width: 358px;
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.98);
-  border: 1px solid var(--glass-border-subtle);
-  box-shadow: var(--glass-shadow-modal);
+  border-radius: var(--radius-panel);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
   color: var(--color-text-default);
-  animation: modalPopIn 0.18s ease-out;
+  animation: modalPopIn 0.2s cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root[data-theme="dark"] .push-guide {
-  background: rgba(16, 20, 34, 0.96);
-  border-color: var(--glass-border);
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
 }
 
 .push-guide-header {
-  min-height: 44px;
-  margin: 8px 8px 0;
-  padding: 0 8px 0 16px;
+  min-height: 52px;
+  margin: 0;
+  padding: 4px 8px 4px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--brand-primary) 8%, transparent);
-  color: var(--glass-badge-text);
-  font-size: 15px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-strong);
+  font-size: 16px;
   font-weight: 800;
+  letter-spacing: -0.03em;
 }
 
 .push-guide-title {
@@ -1128,6 +1135,17 @@ dialog.push-guide-backdrop:not(:modal) {
 
 .push-guide-action {
   width: 100%;
+}
+
+.push-guide .glass-btn.push-guide-action {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--color-text-default);
+}
+
+.push-guide .glass-btn.push-guide-action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--color-text-strong);
 }
 
 .secret-chat-close {

@@ -787,9 +787,9 @@ test('접근성·UI 소항목: 배지 3종 반영, /events h1, 모션 감소 전
   assert.match(layout, /\.specialist-badge\.is-upcoming \{/);
   // 명도 대비: 보조 텍스트·링크·CTA 토큰
   const tokens = await read('../src/styles/tokens.css');
-  assert.match(tokens, /--color-text-hint: #4d5b6d;/);
-  assert.match(tokens, /--color-text-hint: #b4c0cf;/);
-  assert.match(tokens, /--brand-gradient: linear-gradient\(135deg, #456b95 0%, #345778 100%\);/);
+  assert.match(tokens, /--color-text-hint: #62626a;/);
+  assert.match(tokens, /--color-text-hint: #a1a1a7;/);
+  assert.match(tokens, /--brand-gradient: linear-gradient\(135deg, #111118 0%, #2f2f37 100%\);/);
   assert.match(base, /\.glass-btn-primary \{[\s\S]*?color: var\(--color-text-inverse\);/);
 
   const html = await read('../index.html');
