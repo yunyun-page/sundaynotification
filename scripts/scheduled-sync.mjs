@@ -7,7 +7,8 @@
 //   node scripts/scheduled-sync.mjs
 // 필요 환경변수: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
 //   NEXON_API_KEY, GEMINI_API_KEY(선택), VAPID_PRIVATE_KEY(선택),
-//   VAPID_PUBLIC_KEY/VAPID_SUBJECT(선택, 없으면 wrangler.jsonc vars 폴백)
+//   VAPID_PUBLIC_KEY/VAPID_SUBJECT(선택, 없으면 wrangler.jsonc vars 폴백),
+//   PUSH_WEBHOOK_SECRET(선택, Discord 웹훅 HMAC 서명)
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

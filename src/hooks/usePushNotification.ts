@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { isIosNonStandaloneDevice } from '../ios-install.ts';
 import { isStandaloneDisplay } from '../pwa-install.ts';
 import { unsubscribeEverywhere } from '../push-unsubscribe.ts';
+import { showTestNotification } from '../test-notification.ts';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -130,5 +131,26 @@ export function usePushNotification(showToast: (text: string) => void) {
     }
   }, [isSupported, showToast]);
 
-  return { isSupported, needsIosInstall, isSubscribed, isLoading, togglePush };
+  // A5: 현재 기기에 로컬 테스트 알림을 띄워 알림 권한·표시 경로를 확인한다.
+  const sendTestNotification = useCallback(async () => {
+    if (isIosNonStandalone()) {
+      showToast('공유 버튼 → 홈 화면에 추가한 뒤 알림을 켤 수 있어요');
+      return;
+    }
+    if (!isSupported) {
+      showToast('이 브라우저는 푸시 알림을 지원하지 않아요');
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const outcome = await showTestNotification(reg, Notification.permission);
+      if (outcome === 'shown') showToast('테스트 알림을 보냈어요');
+      else if (outcome === 'denied') showToast('브라우저 설정에서 알림 권한을 허용해 주세요');
+      else showToast('테스트 알림을 보내지 못했어요');
+    } catch {
+      showToast('테스트 알림을 보내지 못했어요');
+    }
+  }, [isSupported, showToast]);
+
+  return { isSupported, needsIosInstall, isSubscribed, isLoading, togglePush, sendTestNotification };
 }

@@ -1,4 +1,4 @@
-Last updated: 2026-12-26 | Base commit: 180dd93
+Last updated: 2026-12-27 | Base commit: 2f5946d
 
 # 내부 지침
 
@@ -61,7 +61,7 @@ Last updated: 2026-12-26 | Base commit: 180dd93
 
 - Worker에는 동기화 라우트가 없다. 구 `POST /internal/sync` 경로는 404를 반환하며, 전용 시크릿 `SYNC_SECRET`은 폐기·삭제됐다(Cloudflare/GitHub 모두 존재하지 않는다).
 - `scripts/scheduled-sync.mjs`는 `worker/sync.ts` 등의 로직을 재사용해 옛 엔드포인트와 같은 순서를 실행한다: `runScheduledSync`(당일 1회 의미론) → `runPeriodicRefresh`(캐시 15분 stale 시 재조회) → `refreshDueArchivedNotices`(25일 경과 아카이브). 이번 주 공지가 이미 진행 중(일요일 종료 전)이면 앞 두 단계는 건너뛰고 아카이브 갱신만 수행한다. KV 쓰기는 버퍼링했다가 마지막에 bulk put/delete로 일괄 반영하며, 실패 경로에서도 동기화 상태 기록은 flush한다.
-- 스크립트 실행에 필요한 환경변수: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NEXON_API_KEY`, `GEMINI_API_KEY`(선택), `VAPID_PRIVATE_KEY`(선택, 푸시 발송 시), `VAPID_PUBLIC_KEY`/`VAPID_SUBJECT`(선택, 없으면 `wrangler.jsonc` vars 폴백). 실제 값은 코드/문서에 기록하지 않는다.
+- 스크립트 실행에 필요한 환경변수: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NEXON_API_KEY`, `GEMINI_API_KEY`(선택), `VAPID_PRIVATE_KEY`(선택, 푸시 발송 시), `VAPID_PUBLIC_KEY`/`VAPID_SUBJECT`(선택, 없으면 `wrangler.jsonc` vars 폴백), `PUSH_WEBHOOK_SECRET`(선택, Discord 웹훅 HMAC-SHA256 서명). 실제 값은 코드/문서에 기록하지 않는다.
 
 ### 배포
 

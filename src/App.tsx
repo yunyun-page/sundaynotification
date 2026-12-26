@@ -212,6 +212,7 @@ export default function App({ initialPage }: AppProps = {}) {
             isPushSubscribed={push.isSubscribed}
             isPushLoading={push.isLoading}
             onTogglePush={(prefs) => void push.togglePush(prefs)}
+            onTestPush={() => void push.sendTestNotification()}
             showInstallButton={pwaInstall.canInstall}
             onInstall={() => void pwaInstall.promptInstall()}
           />

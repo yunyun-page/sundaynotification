@@ -5,6 +5,7 @@ import { buildSundayPushPayload } from '../worker/push.ts';
 import type { SundayEventNotice } from '../worker/nexon.ts';
 import { PUSH_FALLBACK_TIMEOUT_MS, attachAiSummary } from '../worker/sync.ts';
 import { buildShareText } from '../src/share.ts';
+import { showTestNotification } from '../src/test-notification.ts';
 import { sundayTitle } from '../worker/seo.ts';
 import { noticeHash } from '../worker/change.ts';
 
@@ -104,4 +105,47 @@ test('A4: buildShareText highlights 불릿 추가(없으면 기존 3단 형식)'
 
   const withHighlights = buildShareText({ ...notice, summary: '요약 문구', highlights: ['혜택 A', '혜택 B'] });
   assert.match(withHighlights, /요약 문구\n• 혜택 A\n• 혜택 B\n\nhttps:\/\/sundaynotification\.yunyun\.page\/\?notice=1421$/);
+});
+
+test('A5: showTestNotification은 권한이 있으면 로컬 알림을 띄우고 없으면 거부한다', async () => {
+  const shown: Array<{ title: string; options: unknown }> = [];
+  const registration = {
+    async showNotification(title: string, options: { body: string; tag: string; data: { url: string; noticeUrl: string } }) {
+      shown.push({ title, options });
+    },
+  };
+
+  assert.equal(await showTestNotification(registration, 'granted', 1234), 'shown');
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0]?.title, '썬데이 메이플 알림 테스트');
+  assert.deepEqual(shown[0]?.options, {
+    body: '이 알림이 보이면 알림 설정이 정상이에요.',
+    tag: 'sunday-test-1234',
+    data: { url: '/', noticeUrl: '' },
+  });
+
+  assert.equal(await showTestNotification(registration, 'default', 1234), 'denied');
+  assert.equal(await showTestNotification(registration, 'denied', 1234), 'denied');
+  assert.equal(shown.length, 1);
+
+  const failing = {
+    async showNotification() {
+      throw new Error('boom');
+    },
+  };
+  assert.equal(await showTestNotification(failing, 'granted', 1234), 'failed');
+});
+
+test('A5: 알림 모달의 테스트 알림 버튼이 훅·App까지 연결돼 있다', async () => {
+  const header = await readFile(new URL('../src/components/Header.tsx', import.meta.url), 'utf-8');
+  assert.match(header, /onTestPush\?: \(\) => void/);
+  assert.match(header, /테스트 알림 보내기/);
+  assert.match(header, /onClick=\{handleTestPush\}/);
+
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf-8');
+  assert.match(app, /onTestPush=\{\(\) => void push\.sendTestNotification\(\)\}/);
+
+  const hook = await readFile(new URL('../src/hooks/usePushNotification.ts', import.meta.url), 'utf-8');
+  assert.match(hook, /showTestNotification\(reg, Notification\.permission\)/);
+  assert.match(hook, /sendTestNotification/);
 });

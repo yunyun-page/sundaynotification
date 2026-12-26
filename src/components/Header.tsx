@@ -25,6 +25,8 @@ interface HeaderProps {
   isPushSubscribed: boolean;
   isPushLoading: boolean;
   onTogglePush: (prefs?: PushPreferences) => void;
+  // A5: 현재 기기에 로컬 테스트 알림을 띄운다.
+  onTestPush?: () => void;
   // PWA 설치 가능(Chromium 프롬프트 준비 완료)하거나 iOS/Android 모바일일 때만 노출한다.
   showInstallButton?: boolean;
   onInstall?: () => void;
@@ -39,6 +41,7 @@ export function Header({
   isPushSubscribed,
   isPushLoading,
   onTogglePush,
+  onTestPush,
   showInstallButton = false,
   onInstall,
 }: HeaderProps) {
@@ -95,6 +98,12 @@ export function Header({
   const handleTogglePush = (prefs?: PushPreferences) => {
     onTogglePush(prefs);
     pushGuide.close();
+  };
+
+  // 테스트 알림은 모달을 닫고 띄워 결과 토스트가 가려지지 않게 한다.
+  const handleTestPush = () => {
+    pushGuide.close();
+    onTestPush?.();
   };
 
   // 알림 모달을 닫고 설치를 실행한다 (Chromium 네이티브 프롬프트 / iOS 안내 모달).
@@ -263,6 +272,15 @@ export function Header({
                     지금 <strong>알림이 켜져 있어요</strong>
                   </p>
                   <PushPrivacyNote />
+                  {onTestPush && (
+                    <button
+                      type="button"
+                      className="glass-btn push-guide-action"
+                      onClick={handleTestPush}
+                    >
+                      테스트 알림 보내기
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="glass-btn push-guide-action"

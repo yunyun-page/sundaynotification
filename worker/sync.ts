@@ -724,7 +724,8 @@ function kstDateMinusDays(dateKst: string, days: number): string {
   const p = (v: number) => String(v).padStart(2, '0');
   const ms = Date.parse(`${dateKst}T00:00:00+09:00`);
   if (!Number.isFinite(ms)) return '';
-  const d = new Date(ms - days * 24 * 60 * 60 * 1000);
+  // KST 자정은 UTC 전날 15시라 getUTC*를 그대로 쓰면 하루 어긋난다. KST 기준으로 되돌린 뒤 읽는다.
+  const d = new Date(ms - days * 24 * 60 * 60 * 1000 + 9 * 60 * 60 * 1000);
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
 }
 
