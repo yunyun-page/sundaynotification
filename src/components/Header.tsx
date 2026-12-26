@@ -53,6 +53,20 @@ export function Header({
     returnFocusTo: pushButtonRef,
   });
 
+  // A5: iOS 사용자 첫 방문 시 알림 안내 모달을 1회 자동 열기(상단 안내봉 제거 통합).
+  useEffect(() => {
+    if (!needsIosInstall) return;
+    if (typeof window === 'undefined') return;
+    try {
+      const seen = window.localStorage.getItem('sunday-push-guide-autoopen-v1');
+      if (seen === '1') return;
+      window.localStorage.setItem('sunday-push-guide-autoopen-v1', '1');
+      setPushGuideOpen(true);
+    } catch {
+      // 저장 실패 시 조용히 스킵(모달은 종 버튼으로 항상 열 수 있음)
+    }
+  }, [needsIosInstall]);
+
   // 전역 네비게이션 바: 아래로 스크롤하면 올라가서 사라지고, 위로 스크롤하면 다시 표시.
   // transform/opacity만 애니메이션해 60fps를 유지한다.
   useEffect(() => {

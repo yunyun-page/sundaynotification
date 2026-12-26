@@ -7,7 +7,6 @@ import { EmptyState } from './components/EmptyState.tsx';
 import { EventCard } from './components/EventCard.tsx';
 import { Header } from './components/Header.tsx';
 import { InstallGuideModal } from './components/InstallGuideModal.tsx';
-import { IosInstallNotice } from './components/IosInstallNotice.tsx';
 import { PrivacyPolicy } from './components/PrivacyPolicy.tsx';
 import { AlertCircleIcon, RefreshIcon } from './components/icons.tsx';
 import { usePwaInstall } from './hooks/usePwaInstall.ts';
@@ -41,7 +40,6 @@ export default function App({ initialPage }: AppProps = {}) {
     initialPage?.kind === 'home' ? { kind: 'done', data: initialPage.data } : { kind: 'loading' }
   );
   const [refreshing, setRefreshing] = useState(false);
-  const [iosNoticeDismissed, setIosNoticeDismissed] = useState(false);
 
   const load = useCallback(
     async (manual: boolean) => {
@@ -218,12 +216,6 @@ export default function App({ initialPage }: AppProps = {}) {
             onInstall={() => void pwaInstall.promptInstall()}
           />
           <main className={`main-column page-${initialPage?.kind ?? 'home'}`}>
-            {(!initialPage || initialPage.kind === 'home') && push.needsIosInstall && !iosNoticeDismissed && (
-              <IosInstallNotice
-                onClose={() => setIosNoticeDismissed(true)}
-                onInstall={() => void pwaInstall.promptInstall()}
-              />
-            )}
             {body}
           </main>
         </div>
