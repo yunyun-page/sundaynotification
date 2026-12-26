@@ -42,7 +42,7 @@
 | AI 요약 | Gemini 이미지 요약(푸시/OG/공유) | 없음(공지 크롤링 정리) | 없음 | 미확인 | 없음 | 없음(확률 통계) | 없음 | 3~4줄 임베드+원문 폴백 | 없음 | - | 없음 |
 | 아키텍처 | CF Workers SSR+KV 읽기전용+GH 러너 KV 직접기록 | 서버+브라우저 API키 격리 | 서버 5분 폴링+구독 최소 저장 | 앱+Nexon API | 봇 서버+Firestore | 정적+JS fetch | 정적+JS fetch(템플릿 노출) | Python cog+MySQL+Docker/Jenkins | GH Actions+CloudType+Firestore | Node lib | 정적 CDN+API |
 | 성능 전략 | SSR 4.7KB·max-age 60·img fetchpriority/lazy·width/height 프로브 | 갱신시각 노출 | 5분 폴링 | 앱 네이티브 | 봇 embed | 1시간 재조회 | CSR fetch | 3분 polling+WebSub | 5분 체크 | aes128gcm | CDN 이미지 |
-| 라이선스/가격 | 비공개·무료(Free CF) | 무료 회원가입 없음 | 무료 ©로아지지 | 무료 앱(Apple) | 무료 봇 | 무료 ver 2.1.003 | 무료 ©캣독 | OSS(license 미확인) | OSS(license 미확인) | MIT(README) | Patreon/PayPal/Ko-Fi 기부 |
+| 라이선스/가격 | 비공개·무료(Free CF) | 무료 회원가입 없음 | 무료 ©로아지지 | 무료 앱(Apple) | 무료 봇 | 무료 ver 2.1.003 | 무료 ©캣독 | OSS(license 미확인) | OSS(license 미확인) | MPL-2.0(직접 확인) | Patreon/PayPal/Ko-Fi 기부 |
 | 핵심 강점 | AI 요약 통합·SSR·보안(화이트리스트·CSP·상수시간 비교) | 다단계 알림 UX·무료 | 구독 최소화 정책 | 공식 파트너+위젯 | 서버 침투 5,773(일부 제한) | 예측+적중 공개 | 9년치 아카이브 | 구독 의미론·복구 | 러너 자동화 | 표준 API | 구조화 카드 |
 | 핵심 약점 | 알림 단일·아카이브 30일·요약보류 지연·1 star | 데스크톱 최적화(모바일 약함) | 게임 종속(로아) | iOS 전용 157MB | 플랫폼 종속 | 푸시 없음 | CSR 미렌더링 노출·푸시 없음 | 상시 서버 비용 | 공개 버그(삭제 미감지) | Node 전용 | 수동 데이터 일부 |
 
@@ -63,6 +63,7 @@
 8. **iOS 16.4+ 설치 순서 안내+테스트 알림**(로아지지): 첫 방문자 전환률.
 9. **retention 작업+상한**(Me-in-U 1,000건/일 기본 꺼짐): KV TTL 정책 보완.
 10. **오류 이력 비동기 저장**(Me-in-U 500건/3초/7일): 관측성.
+11. **라이선스 호환성 검토**: element-hq/sygnal AGPL-3.0(파일 헤더 `AGPL-3.0-only OR LicenseRef-Element-Commercial`)·mozilla autopush-rs MPL-2.0·web-push MPL-2.0 — OSS 차용 시 AGPL/MPL 의무 확인 필수(`03f-I` 제외 사유 포함).
 
 ### 안티패턴 (절대 금지)
 1. **삭제 이벤트 미감지 알림**(Chal-Ga-Bot 공개 버그+현재 동일 설계) — 공지 삭제 시 알림 발송=신뢰 붕괴.

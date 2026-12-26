@@ -48,7 +48,7 @@
 
 직접 검증 완료:
 
-1. **web-push-libs/web-push** (Node) — stars 3.6k / forks 332 / issues 36 / commits 1,079 / MIT(README LICENSE 명시). Web Push Protocol+암호화 표준 구현체. API: sendNotification(pushSubscription, payload, {TTL 기본 4주, urgency very-low/low/normal/high, topic **최대 32문자 URL/filename-safe Base64**, contentEncoding aes128gcm 기본, timeout socket ms, proxy/agent}), generateVAPIDKeys(), setVapidDetails(), encrypt(), getVapidHeaders(), generateRequestDetails(). CLI 제공. Browser Support 표: Chrome push v42+/payload v50+/VAPID v52+, Edge v17+, Firefox v44+/46+, Opera Android only, Safari v16+(macOS 13+), Samsung v4.0.10-53+. 주의: VAPID subject localhost URI → Safari endpoint **403 BadJwtToken** 거부(README Note). https://github.com/web-push-libs/web-push
+1. **web-push-libs/web-push** (Node) — stars 3.6k / forks 332 / issues 36 / commits 1,079 / **MPL-2.0**(LICENSE 파일 직접 확인: "This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0"; GitHub 표기 NOASSERTION). Web Push Protocol+암호화 표준 구현체. API: sendNotification(pushSubscription, payload, {TTL 기본 4주, urgency very-low/low/normal/high, topic **최대 32문자 URL/filename-safe Base64**, contentEncoding aes128gcm 기본, timeout socket ms, proxy/agent}), generateVAPIDKeys(), setVapidDetails(), encrypt(), getVapidHeaders(), generateRequestDetails(). CLI 제공. Browser Support 표: Chrome push v42+/payload v50+/VAPID v52+, Edge v17+, Firefox v44+/46+, Opera Android only, Safari v16+(macOS 13+), Samsung v4.0.10-53+. 주의: VAPID subject localhost URI → Safari endpoint **403 BadJwtToken** 거부(README Note). 실패 시 WebPushError(statusCode, headers, body, endpoint) reject=410 등 비정상 응답 statusCode 노출(구독 삭제 처리 계약). https://github.com/web-push-libs/web-push
 2. **Wjyuy/Chal-Ga-Bot** — stars 1, 648 commits. GitHub Actions 워크플로(maplestory_announcement.yml) 5분마다 넥슨 공지 체크 → Discord webhook(BOT_NOTIFICATION_SECRET 서명) 알림; last_checked_{announcement,cashshop,event,update}_url.txt 상태 파일; Firestore guild_settings; CloudType.io Node 호스팅; 공개 버그(썬메 삭제 시 발송). https://github.com/Wjyuy/Chal-Ga-Bot
 3. **Me-in-U/DiscordBot** — stars 1, forks 1, 524 commits. Python discord.py cog 패키지 구조(cogs/<name>/__init__.py command surface + util/ 로직 분리), MySQL guild 설정, 배치 주기(3분 MapleStory 공지 polling·로아 polling·Codex resets, 90초 재난문자 100건×20페이지, 12시간 WebSub 갱신, 30초 예약), 구독 의미론(기존 공지 초기 상태 저장 후 새 변경부터 전달, 수정=기존 메시지 갱신, 연장=별도 메시지), AI 요약 임베드 3~4줄+원문 폴백, 배포 복구(투표/내전/음악 대기 복원), 오류 이력 테이블(500건 대기·3초 배치·7일 보관), retention 1000건/일 상한+기본 꺼짐, WebSub Atom+fallback polling 조합, 지진 WebSocket 상시연결. https://github.com/Me-in-U/DiscordBot
 4. **DestinyItemManager/DIM** — stars 2.2k, forks 678, 28,608 commits, MIT, topics react/typescript. i18n(Crowdin), e2e playwright, jest, docker. 게임 도구 OSS 장수 사례. https://github.com/DestinyItemManager/DIM
@@ -60,6 +60,8 @@
 9. **wan6570/SundayMapleProject** — 썬데이 데이터 기반 가장 가까운 날짜 예측 Jupyter(2023, 정체). https://github.com/wan6570/SundayMapleProject
 10. **Kimhasa/nexon-open-api-sdk** — Type-safe Nexon Open API SDK TS(MapleStory·FC Online), updated 2026-03-16. https://github.com/Kimhasa/nexon-open-api-sdk
 11. **mingming-01/maple-growth-tracker** — Nexon Open API+Gemini AI MapleStory growth tracker, updated 2026-11-19(현재와 동일 Gemini 조합 사례). https://github.com/mingming-01/maple-growth-tracker
+
+(전수 OSS 보조조사 검증분: `03f-oss-supplement.md` 분할 기록 — block65/webcrypto-web-push 소스·bat1120 상세·th0079·maple-mate·Soyabot·changedetection.io·autopush-rs·cloudflare/templates 등 버킷별 26종. web-push-libs/web-push 라이선스 **MPL-2.0으로 정정**(LICENSE 직접 확인).)
 
 ---
 

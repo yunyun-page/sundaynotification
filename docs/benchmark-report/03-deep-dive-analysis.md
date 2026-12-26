@@ -13,6 +13,7 @@
 | `03c-adjacent.md` | TodayInDestiny·web.dev Push Overview·MDN Notification·Cloudflare KV Limits·GitHub schedule docs·SSR/CSP 주입·Gemini 파이프라인 | 인접 베스트 프랙티스 |
 | `03d-failures.md` | 정체·실패 사례 12종 | 실패·정체 |
 | `03e-failures-supplement.md` | 보조조사 검증분: Workers CPU 10ms/SSR·hydration·schedule 60일 실발생·push fatigue·botpocalypse·3mins.news·CSP 주입·crawler 방치 | 실패·정체 보충(직접 재검증 완료) |
+| `03f-oss-supplement.md` | OSS 보조조사 검증분: block65/webcrypto-web-push 소스·bat1120 상세·th0079 KST·maple-mate 폴링 문서·Soyabot 스크래핑·changedetection.io·autopush-rs 등 버킷별 repo | OSS 보충(API 실측·web-push MPL-2.0 직접 확인) |
 
 ## 핵심 10 대상별 6축 요약 (상세는 각 파일)
 
@@ -36,4 +37,4 @@
 
 - 핵심 10의 6축 해부 범위: 직접 검증 완료 페이지/README 기준으로 제한(추측 금지), 미확인 항목 각 파일에 `미확인` 표기 완료.
 - 분할 저장 결정: 4개 대상군 파일+색인으로 분할(토큰 한계 대응).
-- 보조조사 subagent 실패/정체 조사(retry3) 완료→직접 재검증 후 `03e-failures-supplement.md`로 분할 기록(색인 링크 추가). OSS 발굴 보완은 직접 검증(GitHub search_repositories+webfetch)으로 완료(`02` items 6-11·`03b` E/F 추가).
+- 보조조사 subagent 실패/정체(retry3)·OSS(retry2) 완료→직접 재검증 후 `03e-failures-supplement.md`·`03f-oss-supplement.md` 분할 기록(색인 링크 추가). web-push 라이선스 MPL-2.0 직접 확인(기존 MIT 표기 정정). OSS 발굴 보완 직접 검증(`02` items 6-11·`03b` E/F)과 병합.
