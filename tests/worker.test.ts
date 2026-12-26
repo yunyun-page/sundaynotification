@@ -450,13 +450,18 @@ test('pwa-install-init.js: beforeinstallprompt 조기 캡처 스크립트가 번
   assert.match(hook, /adoptDeferredPrompt\(\);/);
 });
 
-test('extractBundleAssetPath: 번들 JS 경로 추출, 없으면 null', () => {
+test('extractBundleAssetPath: 번들 JS 경로 추출, 없으면 null', async () => {
   assert.equal(
     extractBundleAssetPath('<script type="module" crossorigin src="/assets/index-AbC123.js"></script>'),
     '/assets/index-AbC123.js'
   );
   assert.equal(extractBundleAssetPath('<script src="/src/main.tsx"></script>'), null);
   assert.equal(extractBundleAssetPath(''), null);
+
+  // 새 번들 해시 감지 시 배너만 띄우지 않고 즉시 새로고침한다
+  const hook = await readFile(new URL('../src/hooks/useSiteUpdate.ts', import.meta.url), 'utf8');
+  assert.match(hook, /nextSrc !== currentSrc/);
+  assert.match(hook, /window\.location\.reload\(\)/);
 });
 
 test('nextHeaderVisible: 최상단 표시, 아래 스크롤 숨김, 위 스크롤 표시, 미세 움직임 유지', () => {

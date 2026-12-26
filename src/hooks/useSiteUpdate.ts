@@ -4,7 +4,7 @@ import { extractBundleAssetPath } from '../site-update.ts';
 const CHECK_INTERVAL_MS = 60_000;
 
 // 새 배포 감지: 주기적으로(60초) + 화면 복귀 시 서버 HTML을 다시 받아
-// 현재 로드된 JS 해시와 비교한다. 다르면 업데이트 배너를 띄운다.
+// 현재 로드된 JS 해시와 비교한다. 다르면(새 main 배포 감지) 즉시 강제 새로고침한다.
 // dev(HMR) 환경에서는 번들 해시가 없어 항상 undefined라 동작하지 않는다.
 export function useSiteUpdate(): boolean {
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -25,8 +25,12 @@ export function useSiteUpdate(): boolean {
         });
         if (!res.ok) return;
         const html = await res.text();
-        if (!cancelled && extractBundleAssetPath(html) !== currentSrc) {
+        const nextSrc = extractBundleAssetPath(html);
+        if (!cancelled && nextSrc && nextSrc !== currentSrc) {
+          // 새 배포 감지 시 즉시 새로고침한다. reload가 막히는 환경을 위해 배너도 함께 켠다.
           setUpdateAvailable(true);
+          window.location.reload();
+          return;
         }
         navigator.serviceWorker
           .getRegistration()
