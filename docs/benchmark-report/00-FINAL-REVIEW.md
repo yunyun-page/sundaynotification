@@ -75,6 +75,8 @@
 8. **실험중 기능 공개**(봇이담) — 사용자 기대만 생성.
 9. **no-transform CSP 회피**(압축 5~7배 손실) — 대시보드 설정 off가 정답(프로젝트 README).
 10. **구독 상한 도달=503 무조건** — 사용자 이탈 직접 트리거; 대기열/채널 분리 고려.
+11. **hydration mismatch 방치**(react.dev: mismatch=bug·attribute 미패치·최악 핸들러 오부착) — 서버/클라이언트 다른 데이터·browser-only API(window.matchMedia) 분기 금지; 현재 renderedAt props 전달 설계 유지+신규 UI 검증 필수.
+12. **cron 전용 repo heartbeat 없음**(tellmewhendown: scheduled run은 활동 clock 리셋 안 함) — A6 주간 커밋/외부 ping 없인 60일 사망.
 
 ---
 
@@ -199,6 +201,13 @@
 - 기대: 회귀 방지(알림 payload schema 변경 A2/B1 안전망).
 - 리스크: CI 시간 증가. Breaking Change: 없음.
 
+**C6. SSR CPU 10ms Free 한계 대응 (신규, 보조조사 검증)**
+- 출처: Cloudflare Workers Limits docs(직접 검증): Free CPU 10ms/HTTP request·docs 스스로 "auth·server-side rendering·parse large payloads typically use 10-20 ms"→Error 1102 exceededCpu; Free 동시 outbound connections 6/request(초기 헤더 대기 queue); subrequests Free 50/request; 일 요청 100,000/day 초과 Error 1027(fail open/closed route 설정); Cron wall time 15분; 계정당 Cron Triggers Free 5.
+- 문제: 현재 SSR(renderToString+replace 체인+HTMLRewriter)+푸시 dispatch batch 20 Promise.all fetch(6 connections queue)→Free 기본 초과 가능성(실측 미확인).
+- 방안: (a) CPU 프로파일(wrangler/DevTools CPU profiling docs 절차)로 SSR 핫스팟 실측→캐시/스트리밍 최적화 (b) Paid 전환 시 redeploy 필수(docs: Free 시점 upload version은 Paid 기본 적용 안 됨=배포 새 버전 필요) (c) push dispatch 동시송신 concurrency 6 이하 청크(batch 20 유지하되 fetch 슬라이딩) (d) 100,000/day 근접 시 fail-open vs fail-closed 선택(보안 critical=현재 fail-closed 유지 권장).
+- 기대: 1102/1027 무음 장애 방지(03e-13).
+- 리스크: Paid 전환=월 비용(기부 채널 B5와 연동). Breaking Change: 없음(설정/배포 절차).
+
 ---
 
 ## 5. 검증된 1차 출처 목록 (실제 확인)
@@ -234,3 +243,13 @@
 20. github.com/yunyun-page/sundaynotification (Public Stars 1/Forks 0/PR 5) — https://github.com/yunyun-page/sundaynotification
 
 **미확인(추측 금지)**: mapleroad.kr/utils/sunday 세부(transport error 재시도 실패), mautils.com/sunday(429×3), npm @block65/webcrypto-web-push(403), Apple Web Push 공식 문서(미응답), HN/Reddit push fatigue 수치(websearch 429), 로아담 모험섬 아침 8시 푸시(SubA 인용·App Store 문구 미포함), 던파인포/던파ON 앱 상세(SubA 인용, 앱 스토어 직접 fetch 생략). **직접 검증 추가 완료**: 엔버봇 koreanbots(서버 5,773·샤드 6·제한 문구), 로아담 App Store(맞춤 푸시=떠상 등장·보석 목표가).
+
+### 5-2. 보조조사(subagent 실패/정체) 검증 출처 — 직접 재검증 완료
+21. Cloudflare Workers Limits(CPU 10ms Free·SSR 10-20ms 인용·1102·1027·subrequests 50·connections 6·cron wall 15분·Cron Triggers Free 5) — https://developers.cloudflare.com/workers/platform/limits/ (직접 fetch·인용 일치)
+22. React hydrateRoot(치 mismatches bugs·attribute 미패치·핸들러 오부착 Pitfall) — https://react.dev/reference/react-dom/client/hydrateRoot (직접 fetch·인용 일치)
+23. GitHub schedule disable docs Warning+banner — https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow ; 실발생 Discussion #214588 https://github.com/orgs/community/discussions/214588 · #208110 https://github.com/orgs/community/discussions/208110 · tellmewhendown 분석 https://tellmewhendown.com/blog/github-actions-scheduled-workflow-disabled · vivere-ping-action README https://github.com/bergesenlabs/vivere-ping-action (subagent 검증·URL 기록)
+24. Airpush HN id=2493047 https://news.ycombinator.com/item?id=2493047 · CleverTap uninstalls https://clevertap.com/blog/app-uninstalls/ · LA County DHS push fatigue PDF https://file.lacounty.gov/SDSInter/dhs/1162902_June202024-SubstituteNotice-English.pdf · SecurityWeek https://www.securityweek.com/push-notification-fatigue-leads-to-la-county-health-department-data-breach/ (subagent 검증·URL 기록)
+25. Twitter botpocalypse The Verge https://www.theverge.com/2023/2/2/23582982/twitter-api-free-access-cutoff-bot-developers-shutdown · https://www.theverge.com/2023/4/6/23673067/twitter-api-shutdown-bots-botpocalypse-begins (subagent)
+26. 3mins.news HN id=47322794 https://news.ycombinator.com/item?id=47322794 · circuit breaker 상세 https://yingjiezhao.com/en/articles/Usage-Circuit-Breaker-for-Cloudflare-Workers (subagent)
+27. Cloudflare 2019 outage https://blog.cloudflare.com/cloudflare-outage/ · status incidents https://www.cloudflarestatus.com/incidents/hv3mif375if3 · https://www.cloudflarestatus.com/incidents/h3h17rt2ph5g · https://www.cloudflarestatus.com/incidents/8xps7rlanp4j · CSP 요구사항 https://developers.cloudflare.com/fundamentals/reference/policies-compliances/content-security-policies/ · Rocket Loader https://developers.cloudflare.com/speed/optimization/content/rocket-loader/ (subagent)
+28. akwkek11/MapleNoticeCrawler 방치(2021-05-14 created·2022-06-21 last push) https://github.com/akwkek11/MapleNoticeCrawler · aimyapp/mapleEventNotice 활성 https://github.com/aimyapp/mapleEventNotice (subagent GitHub 확인)

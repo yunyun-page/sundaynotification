@@ -90,7 +90,7 @@
 - GitHub Actions 공용 repo 스케줄 60일 자동 비활성화 — GitHub docs(직접, 위 3-5)
 - KV Free 1,000 writes/day·same key 1/sec 한도 — Cloudflare docs(직접, 위 3-4)
 
-(실패·정체 보조조사 subagent 모델 한도 초과 3회 실패→본 항목+`03d-failures.md` 직접 검증 12종으로 완료)
+(실패·정체 보조조사 subagent 모델 한도 초과 3회 실패 후 retry3 완료→직접 재검증분 `03e-failures-supplement.md` 분할 기록; 본 항목+`03d-failures.md` 직접 검증 12종으로 완료)
 
 ---
 
