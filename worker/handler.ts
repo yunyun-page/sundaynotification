@@ -160,7 +160,13 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
     const summaryText = cached.notice
       ? (await readCachedAiSummary(env.SUNDAY_KV, cached.notice))?.summary ?? null
       : null;
-    return Response.json(toApiResponse(cached, now, summaryText), {
+    // A4: 홈 공지에 highlights를 붙여 내려보낸다(읽기 전용, 원본 KV 미변경).
+    let responseCache = cached;
+    if (cached.notice) {
+      const attached = await attachAiSummary(env.SUNDAY_KV, cached.notice);
+      responseCache = { ...cached, notice: attached };
+    }
+    return Response.json(toApiResponse(responseCache, now, summaryText), {
       status: 200,
       headers: {
         'Cache-Control': 'no-cache',

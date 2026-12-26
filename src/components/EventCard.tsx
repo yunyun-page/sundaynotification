@@ -142,6 +142,16 @@ export function EventCard({ notice, archived = false, onShare, referenceTime = n
           </button>
         </div>
       </div>
+      {/* A4: AI 요약 highlights(혜택 뱃지 목록) — 최대 5개, 카드 상단 메타 아래에 배치 */}
+      {notice.highlights && notice.highlights.length > 0 ? (
+        <ul className="event-benefits" aria-label="핵심 혜택">
+          {notice.highlights.slice(0, 5).map((item, index) => (
+            <li key={`${notice.noticeId}-${index}`} className="event-benefit">
+              {item}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div
         className="event-content"
         dangerouslySetInnerHTML={{ __html: sanitizedContents }}

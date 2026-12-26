@@ -350,6 +350,29 @@
   flex: 1;
 }
 
+/* A4: AI 요약 highlights 뱃지 목록 (카드 메타 아래) */
+.event-benefits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 16px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-benefit {
+  flex: none;
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-badge);
+  background: var(--surface-subtle);
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .specialist-badge {
   display: inline-flex;
   align-items: center;

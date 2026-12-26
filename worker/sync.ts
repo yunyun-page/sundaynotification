@@ -19,6 +19,8 @@ import {
 import type { NoticeChangeRecord } from './change.ts';
 
 export const KV_CACHE_KEY = 'sunday:event:v1';
+// A3: Gemini 요약 보류 상태가 이 시간(30분) 경과하면 fallback 본문으로 푸시를 발송한다.
+export const PUSH_FALLBACK_TIMEOUT_MS = 30 * 60 * 1000;
 export const KV_SYNC_STATE_KEY = 'sunday:sync-state:v1';
 export const AI_SUMMARY_PREFIX = 'sunday:ai-summary:v1:';
 export const AI_SUMMARY_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -234,6 +236,33 @@ async function resolvePushSummaryText(
   }
 
   if (!ensured) {
+    // A3: 요약 보류가 PUSH_FALLBACK_TIMEOUT_MS 경과하면 fallback 본문(요약 없음)으로 발송해
+    // 알림 지연을 막는다. summaryPendingSince는 유지돼 OG/공유용 재시도는 계속된다.
+    try {
+      const cached = await readCachedSundayEvent(pushKv as unknown as KvStore);
+      const since = cached?.summaryPendingSince;
+      if (since) {
+        const elapsedMs = now.getTime() - Date.parse(since);
+        if (Number.isFinite(elapsedMs) && elapsedMs >= PUSH_FALLBACK_TIMEOUT_MS) {
+          console.log(
+            JSON.stringify({
+              message: 'push_fallback_after_summary_timeout',
+              noticeId: notice.noticeId,
+              elapsedMs,
+              thresholdMs: PUSH_FALLBACK_TIMEOUT_MS,
+            })
+          );
+          return { shouldSend: true, summaryText: null };
+        }
+      }
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          message: 'push_fallback_timeout_check_failed',
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
     console.error(
       JSON.stringify({
         message: 'push_blocked_waiting_ai_summary',
@@ -361,7 +390,11 @@ export async function attachAiSummary(
 ): Promise<SundayEventNotice> {
   const cached = await readCachedAiSummary(kv, notice);
   const summary = cached?.summary?.trim();
-  return summary ? { ...notice, summary } : notice;
+  // A4: highlights도 함께 실는다(최대 5개). 요약이 없어도 highlights만 있으면 붙인다.
+  const highlights =
+    cached?.highlights?.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) ?? [];
+  const attached: SundayEventNotice = summary ? { ...notice, summary } : notice;
+  return highlights.length > 0 ? { ...attached, highlights: highlights.slice(0, 5) } : attached;
 }
 
 export function toApiResponse(
