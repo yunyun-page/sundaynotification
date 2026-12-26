@@ -51,6 +51,7 @@ const ASSET_LIKE_RE = /\.[a-z0-9]+$/i;
 
 const API_ROUTES = [
   { method: 'GET', path: '/api/health' },
+  { method: 'GET', path: '/api/stats' },
   { method: 'GET', path: '/api/sunday-event' },
   { method: 'GET', path: '/api/sunday-events' },
   { method: 'GET', path: '/api/push/vapid-public-key' },
@@ -122,6 +123,10 @@ function isKnownPagePath(pathname: string): boolean {
 
 const LIVE_DATA_ORIGIN = 'https://sundaynotification.yunyun.page';
 
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 // 로컬 dev(localhost)에서만 운영 데이터를 실시간으로 가져온다.
 // (스냅샷 pull과 달리 매 요청 최신 운영 응답을 쓰고, 실패하면 로컬 KV로 폴백한다.)
 async function fetchLiveJson<T>(path: string): Promise<{ data: T; status: number } | null> {
@@ -160,7 +165,13 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
     const summaryText = cached.notice
       ? (await readCachedAiSummary(env.SUNDAY_KV, cached.notice))?.summary ?? null
       : null;
-    return Response.json(toApiResponse(cached, now, summaryText), {
+    // A4: 홈 공지에 highlights를 붙여 내려보낸다(읽기 전용, 원본 KV 미변경).
+    let responseCache = cached;
+    if (cached.notice) {
+      const attached = await attachAiSummary(env.SUNDAY_KV, cached.notice);
+      responseCache = { ...cached, notice: attached };
+    }
+    return Response.json(toApiResponse(responseCache, now, summaryText), {
       status: 200,
       headers: {
         'Cache-Control': 'no-cache',
@@ -215,16 +226,25 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
       return deps.renderPage(request, env, { kind: 'privacy' });
     }
     if (url.pathname === '/events' || url.pathname === '/events/') {
+      // B2: ?q= 키워드 필터(제목·본문 텍스트 부분일치, 없으면 전체)
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+      const matchesQuery = (text: string) => (q ? text.toLowerCase().includes(q) : true);
       if (live) {
         const liveList = await fetchLiveJson<{ events: SundayEventNotice[] }>('/api/sunday-events');
         if (liveList) {
-          const pastEvents = liveList.data.events.filter((event) => isEndedNotice(event, now));
+          const pastEvents = liveList.data.events.filter(
+            (event) => isEndedNotice(event, now) && (matchesQuery(event.title) || matchesQuery(stripHtml(event.contentsHtml)))
+          );
           return deps.renderPage(request, env, { kind: 'archive', events: pastEvents });
         }
       }
       const records = await listArchivedNotices(env.SUNDAY_KV, now);
       const pastRecords = records.filter((record) => isEndedNotice(record.notice, now));
-      const events = await Promise.all(pastRecords.map((record) => attachAiSummary(env.SUNDAY_KV, record.notice)));
+      const events = await Promise.all(
+        pastRecords
+          .filter((record) => matchesQuery(record.notice.title) || matchesQuery(stripHtml(record.notice.contentsHtml)))
+          .map((record) => attachAiSummary(env.SUNDAY_KV, record.notice))
+      );
       return deps.renderPage(request, env, { kind: 'archive', events });
     }
     const eventMatch = /^\/events\/(\d+)\/?$/.exec(url.pathname);
@@ -395,7 +415,25 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
     );
   }
 
-  async function handleApiRequest(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
+  const STATS_PREFIX = 'push:stats:daily:v1:';
+
+async function handleStats(env: WorkerEnv): Promise<Response> {
+  const daily: Array<Record<string, unknown>> = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.SUNDAY_KV.list({ prefix: STATS_PREFIX, cursor });
+    for (const entry of page.keys) {
+      const record = await env.SUNDAY_KV.get<Record<string, unknown>>(entry.name, 'json');
+      if (!record) continue;
+      daily.push({ date: entry.name.slice(STATS_PREFIX.length), ...record });
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  daily.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return Response.json({ daily: daily.slice(0, 30) }, { headers: { 'Cache-Control': 'public, max-age=60' } });
+}
+
+async function handleApiRequest(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
     const path = url.pathname;
     const route = API_ROUTES.find((r) => r.path === path);
     if (!route) {
@@ -424,6 +462,8 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
         },
         { headers: { 'Cache-Control': 'no-store' } }
       );
+    } else if (path === '/api/stats') {
+      response = await handleStats(env);
     } else if (path === '/api/sunday-event') {
       response = await handleSundayEvent(env, isLocalDevHost(url.hostname));
     } else if (path === '/api/sunday-events') {

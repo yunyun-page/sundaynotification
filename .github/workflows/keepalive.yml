@@ -1,0 +1,57 @@
+name: Repository Keepalive
+
+# A6: 공개 저장소 60일 무활동 시 schedule 워크플로 자동 비활성화 방지용 주간 커밋.
+# scheduled-sync.yml의 cron 실행 자체는 활동으로 집계되지 않으므로(tellmewhendown 분석),
+# 저장소에 주 1회 커밋을 남겨 활동 시계를 유지한다.
+on:
+  schedule:
+    # 매주 월요일 04:07 UTC (KST 13:07) — 정각(00분) 회피
+    - cron: '7 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    # 무한 트리거 방지: schedule/dispatch로만 실행하고, push 이벤트로는 절대 재실행하지 않는다.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # GITHUB_TOKEN push는 워크플로 재트리거를 만들지 않으므로 기본 토큰을 그대로 쓴다.
+          persist-credentials: true
+
+      - name: Check last heartbeat age
+        id: heartbeat
+        run: |
+          LAST=$(git log -1 --format=%cI -- .github/heartbeat.md 2>/dev/null || echo "")
+          echo "last=$LAST" >> "$GITHUB_OUTPUT"
+          if [ -z "$LAST" ]; then
+            echo "fresh=no" >> "$GITHUB_OUTPUT"
+          else
+            AGE_HOURS=$(( ( $(date -u +%s) - $(date -u -d "$LAST" +%s) ) / 3600 ))
+            echo "age_hours=$AGE_HOURS" >> "$GITHUB_OUTPUT"
+            if [ "$AGE_HOURS" -lt 144 ]; then
+              echo "fresh=yes" >> "$GITHUB_OUTPUT"
+            else
+              echo "fresh=no" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Update heartbeat and commit
+        if: steps.heartbeat.outputs.fresh == 'no'
+        run: |
+          git config user.name "sunday-keepalive-bot"
+          git config user.email "admin@yunyun.page"
+          printf 'heartbeat\n%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .github/heartbeat.md
+          git add .github/heartbeat.md
+          git commit -m "chore: 주간 저장소 활동 heartbeat 갱신" || exit 0
+          git push origin main

@@ -23,5 +23,13 @@ export function buildShareText(
   const summary =
     notice.summary?.trim() ||
     `${notice.startAt}부터 ${notice.endAt}까지 진행하는 ${notice.title} 이벤트 내용과 공식 공지를 확인하세요.`;
-  return `${sundayTitle(notice.startAt)}\n${summary}\n\n${shareUrlForNotice(notice.noticeId, options)}`;
+  const lines = [sundayTitle(notice.startAt), summary];
+  // A4: highlights가 있으면 요약 아래 불릿으로 붙인다(없으면 기존 3단 형식 유지).
+  const highlights = (notice.highlights ?? []).filter((item) => typeof item === 'string' && item.trim().length > 0);
+  for (const item of highlights.slice(0, 5)) {
+    lines.push(`• ${item.trim()}`);
+  }
+  lines.push('');
+  lines.push(shareUrlForNotice(notice.noticeId, options));
+  return lines.join('\n');
 }

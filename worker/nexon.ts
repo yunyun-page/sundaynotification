@@ -43,6 +43,8 @@ export interface SundayEventNotice {
   // KV(sunday:ai-summary:v1:{noticeId})에 저장된 AI 요약. API/SSR 응답 조립 시점에만
   // 채워 넣는 읽기 전용 필드이며, 원본 공지(KV 캐시/아카이브)에는 저장하지 않는다.
   summary?: string;
+  // AI 요약의 highlights 목록(읽기 전용 응답 조립 필드). 원본 공지에는 저장하지 않는다(A4).
+  highlights?: string[];
 }
 
 export interface SundayEventApiResponse {

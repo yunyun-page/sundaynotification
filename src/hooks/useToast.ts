@@ -1,18 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getToastState, showToastGlobal, subscribeToast } from '../toast-store.ts';
 
 export function useToast() {
-  const [message, setMessage] = useState<string | null>(null);
-  const [toastKey, setToastKey] = useState(0);
-  const timer = useRef<number | undefined>(undefined);
+  const [state, setState] = useState(getToastState());
 
-  const showToast = useCallback((text: string) => {
-    window.clearTimeout(timer.current);
-    setMessage(text);
-    setToastKey((key) => key + 1);
-    timer.current = window.setTimeout(() => setMessage(null), 2800);
-  }, []);
+  useEffect(() => subscribeToast(() => setState(getToastState())), []);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const showToast = (text: string) => {
+    showToastGlobal(text);
+  };
 
-  return { message, toastKey, showToast };
+  return { message: state.message, toastKey: state.toastKey, showToast };
 }
