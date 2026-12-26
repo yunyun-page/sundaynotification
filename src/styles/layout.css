@@ -477,6 +477,17 @@
   padding: 0;
 }
 
+/* 요약 토글은 아이콘 버튼이 아니라 텍스트 버튼이라 폭을 내용에 맞춘다 */
+.event-actions .event-summary-toggle {
+  width: auto;
+  padding: 0 8px;
+}
+
+.event-actions .event-summary-toggle[aria-expanded="true"] {
+  background: var(--surface-subtle);
+  color: var(--color-text-strong);
+}
+
 .event-actions .glass-btn-primary:hover:not(:disabled),
 .event-actions .glass-btn:hover:not(:disabled) {
   background: var(--glass-bg-hover);

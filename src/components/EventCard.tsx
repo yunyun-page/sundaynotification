@@ -86,6 +86,9 @@ export function EventCard({ notice, archived = false, onShare, referenceTime = n
     notice
   );
   const [sanitizedContents, setSanitizedContents] = useState(initialHtml);
+  // 상단 압축(40px 메타 바) 유지를 위해 AI 요약 highlights는 기본 접고 '요약' 버튼으로 펼친다.
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const highlights = notice.highlights?.slice(0, 5) ?? [];
   // 배지(예정/진행 중/종료됨): 첫 렌더는 서버가 넘긴 기준 시각, 마운트 후에는 실제 시각으로 판정한다.
   const [now, setNow] = useState<Date | null>(() => toDate(referenceTime));
 
@@ -125,6 +128,17 @@ export function EventCard({ notice, archived = false, onShare, referenceTime = n
         {/* 제목 텍스트는 화면에서 제거하되 h1 의미는 sr-only로 유지 */}
         <h1 className="sr-only">{notice.title}</h1>
         <div className="event-actions">
+          {highlights.length > 0 && (
+            <button
+              type="button"
+              className="glass-btn event-summary-toggle"
+              aria-expanded={summaryOpen}
+              aria-controls="event-summary-panel"
+              onClick={() => setSummaryOpen((open) => !open)}
+            >
+              요약
+            </button>
+          )}
           {safeUrl && (
             <a
               className="glass-btn-primary"
@@ -142,10 +156,10 @@ export function EventCard({ notice, archived = false, onShare, referenceTime = n
           </button>
         </div>
       </div>
-      {/* A4: AI 요약 highlights(혜택 뱃지 목록) — 최대 5개, 카드 상단 메타 아래에 배치 */}
-      {notice.highlights && notice.highlights.length > 0 ? (
-        <ul className="event-benefits" aria-label="핵심 혜택">
-          {notice.highlights.slice(0, 5).map((item, index) => (
+      {/* A4: AI 요약 highlights(혜택 뱃지 목록) — '요약' 버튼을 눌렀을 때만 메타 바 아래에 펼친다 */}
+      {highlights.length > 0 && summaryOpen ? (
+        <ul id="event-summary-panel" className="event-benefits" aria-label="핵심 혜택">
+          {highlights.map((item, index) => (
             <li key={`${notice.noticeId}-${index}`} className="event-benefit">
               {item}
             </li>

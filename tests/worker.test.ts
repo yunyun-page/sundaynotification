@@ -759,6 +759,10 @@ test('접근성·UI 소항목: 배지 3종 반영, /events h1, 모션 감소 전
   assert.match(eventCard, /\{EVENT_BADGE_LABEL\[badgeState\]\}/);
   // 첫 렌더는 서버가 넘긴 기준 시각, 마운트 후 실제 시각으로 판정한다 (하이드레이션 불일치 방지)
   assert.match(eventCard, /useState<Date \| null>\(\(\) => toDate\(referenceTime\)\)/);
+  // 상단 압축을 위해 AI 요약 highlights는 기본 접고 '요약' 버튼으로만 펼친다
+  assert.match(eventCard, /const \[summaryOpen, setSummaryOpen\] = useState\(false\);/);
+  assert.match(eventCard, /aria-expanded=\{summaryOpen\}/);
+  assert.match(eventCard, /highlights\.length > 0 && summaryOpen/);
   const app = await read('../src/App.tsx');
   assert.match(app, /<h1 className="sr-only">지난 썬데이<\/h1>/);
   assert.match(
