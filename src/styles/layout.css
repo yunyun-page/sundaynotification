@@ -1132,6 +1132,23 @@ dialog.push-guide-backdrop:not(:modal) {
   background: var(--brand-primary);
 }
 
+/* B3: 알림 종류 체크박스 */
+.push-guide-prefs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--color-text-subtle);
+}
+
+.push-guide-pref {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
 .push-guide-note {
   margin: 0;
   font-size: 13px;

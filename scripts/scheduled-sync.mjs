@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { backfillArchivedNoticeImageSize, refreshDueArchivedNotices } from '../worker/archive.ts';
 import { probeImageDimensions } from '../worker/image-size.ts';
-import { dispatchWebhookNotifications } from '../worker/push.ts';
+import { dispatchWebhookNotifications, dispatchRetryQueue } from '../worker/push.ts';
 import { createNoticeSanitizer } from './sanitize-notice.mjs';
 import {
   DEFAULT_NOTICE_FETCH_RETRY,
@@ -225,6 +225,7 @@ export async function runScheduledSyncJob({
   retry = null,
   sanitizeHtml = null,
   probeImage = true,
+  webhookSecret = null,
 }) {
   const postProcess = {
     probeImage,
@@ -250,7 +251,8 @@ export async function runScheduledSyncJob({
     if (probeImage) await backfillActiveNoticeImageSize(kv, cached, fetchImpl, now);
     await refreshDueArchivedNotices(kv, apiKey, now, fetchImpl, postProcess);
     await dispatchDueReminders(kv, vapid, now);
-    await dispatchWebhookNotifications(kv, cached?.notice ?? null);
+    await dispatchWebhookNotifications(kv, cached?.notice ?? null, null, fetchImpl, webhookSecret);
+    await dispatchRetryQueue(kv, vapid, fetchImpl);
     return {
       scheduled: { action: 'skipped_active_notice', attempts: state?.attempts ?? 0 },
       periodic: { action: 'skipped_active_notice' },
@@ -270,7 +272,8 @@ export async function runScheduledSyncJob({
   await refreshDueArchivedNotices(kv, apiKey, now, fetchImpl, postProcess);
   await dispatchDueReminders(kv, vapid, now);
   const afterSync = await readCachedSundayEvent(kv);
-  await dispatchWebhookNotifications(kv, afterSync?.notice ?? null);
+  await dispatchWebhookNotifications(kv, afterSync?.notice ?? null, null, fetchImpl, webhookSecret);
+  await dispatchRetryQueue(kv, vapid, fetchImpl);
   const ok = scheduled.action !== 'failed' && periodic.action !== 'failed';
   return { scheduled, periodic, ok };
 }
@@ -298,6 +301,7 @@ export function resolveSyncConfig(env = process.env) {
         ? { publicKey: vapidPublicKey, privateKey: vapidPrivateKey, subject: vapidSubject }
         : null,
     gemini: geminiApiKey ? { apiKey: geminiApiKey, ...(geminiModel ? { model: geminiModel } : {}) } : null,
+    webhookSecret: env.PUSH_WEBHOOK_SECRET?.trim() || null,
   };
 }
 
@@ -420,7 +424,7 @@ export function reportActionFailure({
 }
 
 async function main() {
-  const { apiKey, vapid, gemini } = resolveSyncConfig();
+  const { apiKey, vapid, gemini, webhookSecret } = resolveSyncConfig();
   if (!apiKey) {
     const message = 'NEXON_API_KEY가 설정되지 않아 동기화를 실행할 수 없습니다. GitHub Actions Secret을 확인하세요.';
     console.error(JSON.stringify({ message: 'scheduled_sync_missing_api_key' }));
@@ -442,6 +446,7 @@ async function main() {
       gemini,
       retry: DEFAULT_NOTICE_FETCH_RETRY,
       sanitizeHtml,
+      webhookSecret,
     });
   } finally {
     // 실패 경로에서도 동기화 상태/캐시 기록은 반영해 다음 실행의 재시도 판정을 유지한다.

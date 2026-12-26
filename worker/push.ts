@@ -651,11 +651,13 @@ export async function notifySubscribersIfNewImage(
           sent++;
         } else {
           failed++;
-          // C2: 실패 구독 재시도 큐(1일 TTL, best-effort)
+          // C2: 실패 구독 재시도 큐(1일 TTL, best-effort) — 구독+페이로드 스냅샷 저장
           try {
-            await kv.put(`push:retry:v1:${await hashEndpoint(sub.endpoint)}`, JSON.stringify(sub), {
-              expirationTtl: 60 * 60 * 24,
-            });
+            await kv.put(
+              `push:retry:v1:${await hashEndpoint(sub.endpoint)}`,
+              JSON.stringify({ sub, payload: payloadData, topic: `sunday-${pushKind}-${notice.noticeId}` }),
+              { expirationTtl: 60 * 60 * 24 }
+            );
           } catch {
             // 큐 기록 실패 무시
           }
@@ -793,11 +795,25 @@ export async function dispatchSundayReminder(
 
 export const PUSH_WEBHOOK_PREFIX = 'push:webhook:';
 
+async function signWebhookPayload(secret: string, body: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(body));
+  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function dispatchWebhookNotifications(
   kv: PushKvStore,
   notice: SundayEventNotice | null,
   summaryText?: string | null,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  secret?: string | null
 ): Promise<number> {
   if (!notice?.noticeId) return 0;
   // 웹훅 중복 방지: 공지당 1회(이미지까지 같으면 스킵).
@@ -818,6 +834,8 @@ export async function dispatchWebhookNotifications(
   if (keys.length === 0) return 0;
   const payload = buildSundayPushPayload(notice, summaryText, 'new');
   let sent = 0;
+  const body = JSON.stringify(payload);
+  const signature = secret ? await signWebhookPayload(secret, body) : undefined;
   await Promise.all(
     keys.map(async (key) => {
       try {
@@ -828,8 +846,11 @@ export async function dispatchWebhookNotifications(
         try {
           const res = await fetchImpl(record.url, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload),
+            headers: {
+              'content-type': 'application/json',
+              ...(signature ? { 'x-webhook-signature': signature } : {}),
+            },
+            body,
             signal: controller.signal,
           });
           if (res.ok) sent++;
@@ -850,6 +871,51 @@ export async function dispatchWebhookNotifications(
     // 중복 방지 키 기록 실패는 무시
   }
   return sent;
+}
+
+export async function dispatchRetryQueue(
+  kv: PushKvStore,
+  vapid: VapidConfig | null,
+  fetchImpl: typeof fetch = fetch,
+  fetchTimeoutMs: number = PUSH_FETCH_TIMEOUT_MS
+): Promise<{ processed: number; sent: number; failed: number }> {
+  if (!vapid) return { processed: 0, sent: 0, failed: 0 };
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await kv.list({ prefix: 'push:retry:v1:', cursor });
+    for (const entry of page.keys) keys.push(entry.name);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  let processed = 0;
+  let sent = 0;
+  let failed = 0;
+  await Promise.all(
+    keys.map(async (key) => {
+      try {
+        const record = await kv.get<{ sub: StoredPushSubscription; payload: OutboundPushPayload; topic: string }>(
+          key,
+          'json'
+        );
+        if (!record?.sub?.endpoint) return;
+        processed++;
+        const outcome = await sendPayloadToSubscription(record.sub, record.payload, vapid, record.topic ?? 'sunday-retry', fetchImpl, fetchTimeoutMs);
+        if (outcome === 'sent') {
+          sent++;
+          await kv.delete(key);
+        } else if (outcome === 'expired') {
+          await kv.delete(`${PUSH_SUB_PREFIX}${await hashEndpoint(record.sub.endpoint)}`);
+          await kv.delete(key);
+        } else {
+          failed++;
+        }
+      } catch {
+        failed++;
+      }
+    })
+  );
+  console.log(JSON.stringify({ message: 'push_retry_queue_dispatched', processed, sent, failed }));
+  return { processed, sent, failed };
 }
 
 // 테스트 알림 전용 발송: 워커 안에서 KV를 바로 조회하므로 외부에서 구독자마다

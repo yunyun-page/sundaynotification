@@ -4,6 +4,7 @@ import { useModalDialog } from '../hooks/useModalDialog.ts';
 import { nextHeaderVisible } from '../scroll-progress.ts';
 import { IosInstallSteps } from './InstallGuideModal.tsx';
 import { PushPrivacyNote } from './PrivacyPolicy.tsx';
+import type { PushPreferences } from '../../worker/push.ts';
 import {
   ArrowLeftIcon,
   BellIcon,
@@ -23,7 +24,7 @@ interface HeaderProps {
   needsIosInstall: boolean;
   isPushSubscribed: boolean;
   isPushLoading: boolean;
-  onTogglePush: () => void;
+  onTogglePush: (prefs?: PushPreferences) => void;
   // PWA 설치 가능(Chromium 프롬프트 준비 완료)하거나 iOS/Android 모바일일 때만 노출한다.
   showInstallButton?: boolean;
   onInstall?: () => void;
@@ -89,8 +90,10 @@ export function Header({
     else setPushGuideOpen(true);
   };
 
-  const handleTogglePush = () => {
-    onTogglePush();
+  const [subscribePrefs, setSubscribePrefs] = useState<PushPreferences>({ editAlerts: true, reminders: true });
+
+  const handleTogglePush = (prefs?: PushPreferences) => {
+    onTogglePush(prefs);
     pushGuide.close();
   };
 
@@ -263,7 +266,7 @@ export function Header({
                   <button
                     type="button"
                     className="glass-btn push-guide-action"
-                    onClick={handleTogglePush}
+                    onClick={() => handleTogglePush()}
                     disabled={isPushLoading}
                   >
                     알림 끄기
@@ -281,10 +284,28 @@ export function Header({
                     <li>언제든 끌 수 있어요</li>
                   </ul>
                   <PushPrivacyNote />
+                  <div className="push-guide-prefs">
+                    <label className="push-guide-pref">
+                      <input
+                        type="checkbox"
+                        checked={subscribePrefs.editAlerts !== false}
+                        onChange={(e) => setSubscribePrefs((p) => ({ ...p, editAlerts: e.target.checked }))}
+                      />
+                      <span>본문 수정 알림</span>
+                    </label>
+                    <label className="push-guide-pref">
+                      <input
+                        type="checkbox"
+                        checked={subscribePrefs.reminders !== false}
+                        onChange={(e) => setSubscribePrefs((p) => ({ ...p, reminders: e.target.checked }))}
+                      />
+                      <span>이벤트 리마인더</span>
+                    </label>
+                  </div>
                   <button
                     type="button"
                     className="glass-btn-primary push-guide-action"
-                    onClick={handleTogglePush}
+                    onClick={() => handleTogglePush(subscribePrefs)}
                     disabled={isPushLoading}
                   >
                     알림 받기

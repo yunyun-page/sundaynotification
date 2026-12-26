@@ -54,15 +54,16 @@ export function usePushNotification(showToast: (text: string) => void) {
     };
   }, []);
 
-  const togglePush = useCallback(async () => {
-    if (isIosNonStandalone()) {
-      showToast('공유 버튼 → 홈 화면에 추가한 뒤 알림을 켤 수 있어요');
-      return;
-    }
-    if (!isSupported) {
-      showToast('이 브라우저는 푸시 알림을 지원하지 않아요');
-      return;
-    }
+  const togglePush = useCallback(
+    async (preferences?: { editAlerts?: boolean; reminders?: boolean }) => {
+      if (isIosNonStandalone()) {
+        showToast('공유 버튼 → 홈 화면에 추가한 뒤 알림을 켤 수 있어요');
+        return;
+      }
+      if (!isSupported) {
+        showToast('이 브라우저는 푸시 알림을 지원하지 않아요');
+        return;
+      }
 
     setIsLoading(true);
     try {
@@ -110,6 +111,7 @@ export function usePushNotification(showToast: (text: string) => void) {
         body: JSON.stringify({
           endpoint: subJson.endpoint,
           keys: subJson.keys,
+          ...(preferences ? { preferences } : {}),
         }),
       });
 
