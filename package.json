@@ -25,19 +25,19 @@
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",
-    "dompurify": "^3.5.1",
+    "dompurify": "^3.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.1",
-    "@types/node": "^24.19.2",
+    "@types/node": "^25.9.13",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^31.3.0",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.177.0"
   }
 }
