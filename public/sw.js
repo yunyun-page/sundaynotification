@@ -31,12 +31,21 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.body,
     tag: payload.tag || 'sunday-maple',
-    renotify: true,
+    // A2: 기본 재알림 끔(피로 방지). 수정 푸시(payload.renotify === true)일 때만 재알림.
+    renotify: payload.renotify === true,
     data: {
       url: payload.url || '/',
       noticeUrl: payload.noticeUrl || '',
     },
   };
+
+  // A1: 알림 액션 버튼(공지 보기). 페이로드 actions는 [{action, title}] 배열.
+  if (Array.isArray(payload.actions)) {
+    const actions = payload.actions
+      .filter((a) => a && typeof a.action === 'string' && typeof a.title === 'string')
+      .map((a) => ({ action: a.action, title: a.title }));
+    if (actions.length > 0) options.actions = actions;
+  }
 
   // 유효한 https 이미지 썸네일이 있을 때만 image를 설정한다.
   if (payload.image && /^https:\/\//i.test(payload.image)) {
@@ -48,7 +57,9 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const rawUrl = event.notification.data?.url || '/';
+  const data = event.notification.data || {};
+  // A1: 클릭(기본·액션 버튼 공지 보기)은 공식 공지(noticeUrl)를 우선으로 연다.
+  const rawUrl = data.noticeUrl || data.url || '/';
   let targetUrl = self.location.origin + '/';
   try {
     const resolved = new URL(rawUrl, self.location.origin);

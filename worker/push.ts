@@ -60,14 +60,22 @@ export interface PushDispatchResult {
   dryRun?: boolean;
 }
 
+export interface PushAction {
+  action: string;
+  title: string;
+}
+
 export interface OutboundPushPayload {
-  [key: string]: string;
   title: string;
   body: string;
   image: string;
   url: string;
   noticeUrl: string;
   tag: string;
+  // A1: 알림 액션 버튼(추가 전용, 구버전 sw.js는 무시).
+  actions?: PushAction[];
+  // A2: 수정 푸시만 true(재알림). 신규는 false 기본.
+  renotify?: boolean;
 }
 
 export function isValidPushEndpoint(rawUrl: string): string | null {
@@ -485,7 +493,11 @@ function formatPushTitle(startAt: string): string {
   return `${parsed.month}월 ${parsed.day}일(${parsed.weekday}) 썬데이 메이플`;
 }
 
-export function buildSundayPushPayload(notice: SundayEventNotice, summaryText?: string | null) {
+export function buildSundayPushPayload(
+  notice: SundayEventNotice,
+  summaryText?: string | null,
+  kind: 'new' | 'edit' = 'new'
+): OutboundPushPayload {
   const summary = summaryText?.trim();
   return {
     title: formatPushTitle(notice.startAt),
@@ -493,7 +505,10 @@ export function buildSundayPushPayload(notice: SundayEventNotice, summaryText?: 
     image: notice.imageUrl,
     url: `${SITE_ORIGIN}/`,
     noticeUrl: notice.url,
-    tag: `sunday-maple-${notice.noticeId}`,
+    // A2: 신규 sunday-new-{id} / 수정 sunday-edit-{id} 분리 (중복 도착 collapse·재알림 제어).
+    tag: `sunday-${kind}-${notice.noticeId}`,
+    actions: [{ action: 'open_notice', title: '공지 보기' }],
+    renotify: kind === 'edit',
   };
 }
 
@@ -508,7 +523,8 @@ async function sendPayloadToSubscription(
   try {
     const built = await buildPushPayload(
       {
-        data: payloadData,
+        // OutboundPushPayload는 Jsonifiable 인덱스 계약을 만족하지 않아 캐스트(런타임 동일).
+        data: payloadData as unknown as { toJSON(): string },
         options: {
           ttl: 60 * 60 * 12,
           urgency: 'high',
@@ -578,7 +594,9 @@ export async function notifySubscribersIfNewImage(
   }
 
   const keys = await listAllSubscriptionKeys(kv);
-  const payloadData = buildSundayPushPayload(notice, summaryText);
+  // A2: 수정 푸시(updateKey)는 edit 종류로 tag/topic 분리.
+  const pushKind: 'new' | 'edit' = updateKey ? 'edit' : 'new';
+  const payloadData = buildSundayPushPayload(notice, summaryText, pushKind);
 
   let sent = 0;
   let failed = 0;
@@ -594,7 +612,7 @@ export async function notifySubscribersIfNewImage(
           sub,
           payloadData,
           vapid,
-          `sunday-${notice.noticeId}`,
+          `sunday-${pushKind}-${notice.noticeId}`,
           fetchImpl,
           fetchTimeoutMs
         );
