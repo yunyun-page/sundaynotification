@@ -6,7 +6,7 @@ import {
 } from './nexon.ts';
 import type { NoticePostProcessOptions, SundayEventApiResponse, SundayEventNotice } from './nexon.ts';
 import { saveArchivedNotice } from './archive.ts';
-import { isAlreadyNotified, isUpdateAlreadyNotified, notifySubscribersIfNewImage } from './push.ts';
+import { dispatchSundayReminder, isAlreadyNotified, isUpdateAlreadyNotified, notifySubscribersIfNewImage } from './push.ts';
 import type { PushKvStore, VapidConfig } from './push.ts';
 import { summarizeSundayNoticeWithDiagnostics } from './gemini.ts';
 import type { GeminiConfig, GeminiSummaryFailure } from './gemini.ts';
@@ -693,6 +693,41 @@ export type PeriodicRefreshResult =
  * 요약 확보와 보류 푸시를 재시도한다. 상세 조회 실패 시에는 던지지 않고
  * 기존 캐시를 그대로 유지한다 (sync 내부 throwOnDetailError 경로가 저장을 중단함).
  */
+export async function dispatchDueReminders(
+  kv: KvStore,
+  vapid: VapidConfig | null,
+  now: Date = new Date()
+): Promise<void> {
+  try {
+    const cached = await readCachedSundayEvent(kv);
+    const notice = cached?.notice;
+    if (!notice?.dateEventEnd) return;
+    const endDateKst = notice.dateEventEnd.slice(0, 10);
+    const today = getKstDateString(now);
+    if (today !== endDateKst && today !== kstDateMinusDays(endDateKst, 1)) return;
+    const kind = today === endDateKst ? 'day' : 'd1';
+    const result = await dispatchSundayReminder(kv as unknown as PushKvStore, vapid, notice, kind, now);
+    console.log(
+      JSON.stringify({ message: 'due_reminder_dispatched', noticeId: notice.noticeId, kind, action: result.action })
+    );
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: 'due_reminder_failed',
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+  }
+}
+
+function kstDateMinusDays(dateKst: string, days: number): string {
+  const p = (v: number) => String(v).padStart(2, '0');
+  const ms = Date.parse(`${dateKst}T00:00:00+09:00`);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms - days * 24 * 60 * 60 * 1000);
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+}
+
 export async function runPeriodicRefresh(
   kv: KvStore,
   apiKey: string,

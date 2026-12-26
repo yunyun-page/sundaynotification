@@ -6,11 +6,18 @@ import { SITE_ORIGIN } from './seo.ts';
 export const PUSH_SUB_PREFIX = 'push:sub:';
 export const KV_LAST_NOTIFIED_KEY = 'sunday:push:last-notified:v1';
 export const KV_LAST_UPDATED_NOTIFIED_PREFIX = 'sunday:push:last-updated-notified:v1:';
+export const KV_LAST_REMINDER_PREFIX = 'sunday:push:reminder:v1:';
 export const PUSH_SUB_TTL_SECONDS = 60 * 60 * 24 * 365;
 export const BATCH_SIZE = 20;
 export const PUSH_FETCH_TIMEOUT_MS = 10_000;
 
 const BASE64URL_RE = /^[A-Za-z0-9_-]{16,200}$/;
+
+export interface PushPreferences {
+  // 알림 종류별 ON/OFF. undefined=전체 수신(구버전 호환).
+  editAlerts?: boolean;
+  reminders?: boolean;
+}
 
 export interface PushSubscriptionInput {
   endpoint: string;
@@ -18,6 +25,7 @@ export interface PushSubscriptionInput {
     p256dh: string;
     auth: string;
   };
+  preferences?: PushPreferences;
 }
 
 export interface StoredPushSubscription extends PushSubscriptionInput {
@@ -291,7 +299,20 @@ export function validatePushSubscription(
     return null;
   }
 
-  return { endpoint, keys: { p256dh, auth } };
+  // B3: preferences 검증(boolean만, 이상하면 무시=전체 수신).
+  let preferences: PushPreferences | undefined;
+  const rawPrefs = (record as Record<string, unknown>).preferences;
+  if (rawPrefs && typeof rawPrefs === 'object') {
+    const prefsRecord = rawPrefs as Record<string, unknown>;
+    const editAlerts = prefsRecord.editAlerts;
+    const reminders = prefsRecord.reminders;
+    const clean: PushPreferences = {};
+    if (typeof editAlerts === 'boolean') clean.editAlerts = editAlerts;
+    if (typeof reminders === 'boolean') clean.reminders = reminders;
+    if (Object.keys(clean).length > 0) preferences = clean;
+  }
+
+  return { endpoint, keys: { p256dh, auth }, ...(preferences ? { preferences } : {}) };
 }
 
 export async function hashEndpoint(endpoint: string): Promise<string> {
@@ -366,6 +387,7 @@ export async function saveSubscription(
     existing &&
     existing.keys.p256dh === sub.keys.p256dh &&
     existing.keys.auth === sub.keys.auth &&
+    JSON.stringify(existing.preferences ?? null) === JSON.stringify(sub.preferences ?? null) &&
     Number.isFinite(updatedAtMs) &&
     now.getTime() - updatedAtMs < PUSH_SUB_REFRESH_SKIP_MS
   ) {
@@ -388,6 +410,7 @@ export async function saveSubscription(
     keys: sub.keys,
     createdAt: existing?.createdAt ?? nowIso,
     updatedAt: nowIso,
+    ...(sub.preferences ? { preferences: sub.preferences } : {}),
   };
   await kv.put(key, JSON.stringify(record), { expirationTtl: PUSH_SUB_TTL_SECONDS });
   // 카운터 갱신은 최선 노력: 동시 구독으로 KV 단일 키 쓰기 제한(초당 1회)에 걸려도
@@ -608,6 +631,11 @@ export async function notifySubscribersIfNewImage(
       batch.map(async (key) => {
         const sub = await kv.get<StoredPushSubscription>(key, 'json');
         if (!sub) return;
+        // B3: 구독별 알림 종류 필터(editAlerts=false면 수정 푸시 스킵).
+        const prefs = sub.preferences ?? {};
+        if (pushKind === 'edit' && prefs.editAlerts === false) {
+          return;
+        }
         const outcome = await sendPayloadToSubscription(
           sub,
           payloadData,
@@ -623,6 +651,14 @@ export async function notifySubscribersIfNewImage(
           sent++;
         } else {
           failed++;
+          // C2: 실패 구독 재시도 큐(1일 TTL, best-effort)
+          try {
+            await kv.put(`push:retry:v1:${await hashEndpoint(sub.endpoint)}`, JSON.stringify(sub), {
+              expirationTtl: 60 * 60 * 24,
+            });
+          } catch {
+            // 큐 기록 실패 무시
+          }
         }
       })
     );
@@ -658,7 +694,162 @@ export async function notifySubscribersIfNewImage(
     })
   );
 
+  // B5: 일별 발송 통계 best-effort 기록(실패해도 발송은 끝).
+  try {
+    const dateKey = now.toISOString().slice(0, 10);
+    const statsKey = `push:stats:daily:v1:${dateKey}`;
+    const prev = await kv.get<{ sent: number; failed: number; removed: number }>(statsKey, 'json');
+    await kv.put(
+      statsKey,
+      JSON.stringify({
+        sent: (prev?.sent ?? 0) + sent,
+        failed: (prev?.failed ?? 0) + failed,
+        removed: (prev?.removed ?? 0) + removed,
+        subscribers: keys.length,
+      }),
+      { expirationTtl: 60 * 60 * 24 * 90 }
+    );
+  } catch (err) {
+    console.error(JSON.stringify({ message: 'push_stats_write_failed', error: err instanceof Error ? err.message : String(err) }));
+  }
+
   return { action: 'dispatched', sent, failed, removed };
+}
+
+export async function isReminderAlreadyNotified(
+  kv: PushKvStore,
+  noticeId: number,
+  kind: 'd1' | 'day'
+): Promise<boolean> {
+  try {
+    const existing = await kv.get<{ notifiedAt: string }>(`${KV_LAST_REMINDER_PREFIX}${noticeId}:${kind}`, 'json');
+    return Boolean(existing);
+  } catch {
+    return false;
+  }
+}
+
+export async function dispatchSundayReminder(
+  kv: PushKvStore,
+  vapid: VapidConfig | null,
+  notice: SundayEventNotice,
+  kind: 'd1' | 'day',
+  now: Date = new Date(),
+  fetchImpl: typeof fetch = fetch,
+  fetchTimeoutMs: number = PUSH_FETCH_TIMEOUT_MS
+): Promise<PushDispatchResult> {
+  if (!vapid) return { action: 'skipped_unconfigured', sent: 0, failed: 0, removed: 0 };
+  if (await isReminderAlreadyNotified(kv, notice.noticeId, kind)) {
+    return { action: 'skipped_already_notified', sent: 0, failed: 0, removed: 0 };
+  }
+  const keys = await listAllSubscriptionKeys(kv);
+  const payloadData: OutboundPushPayload = {
+    ...buildSundayPushPayload(notice, null, 'new'),
+    tag: `sunday-reminder-${notice.noticeId}-${kind}`,
+    renotify: false,
+    body:
+      kind === 'day'
+        ? '오늘 썬데이 메이플 이벤트가 진행돼요. 놓치지 마세요!'
+        : '내일 썬데이 메이플 이벤트가 시작돼요. 준비하세요!',
+  };
+  let sent = 0;
+  let failed = 0;
+  let removed = 0;
+  for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+    const batch = keys.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async (key) => {
+        const sub = await kv.get<StoredPushSubscription>(key, 'json');
+        if (!sub) return;
+        const prefs = sub.preferences ?? {};
+        if (prefs.reminders === false) return;
+        const outcome = await sendPayloadToSubscription(
+          sub,
+          payloadData,
+          vapid,
+          `sunday-reminder-${notice.noticeId}-${kind}`,
+          fetchImpl,
+          fetchTimeoutMs
+        );
+        if (outcome === 'expired') {
+          await kv.delete(key);
+          removed++;
+        } else if (outcome === 'sent') {
+          sent++;
+        } else {
+          failed++;
+        }
+      })
+    );
+  }
+  if (sent > 0 || (failed === 0 && removed > 0)) {
+    await kv.put(`${KV_LAST_REMINDER_PREFIX}${notice.noticeId}:${kind}`, JSON.stringify({ notifiedAt: now.toISOString() }), {
+      expirationTtl: PUSH_SUB_TTL_SECONDS,
+    });
+  }
+  console.log(JSON.stringify({ message: 'push_reminder_completed', noticeId: notice.noticeId, kind, sent, failed, removed }));
+  return { action: 'dispatched', sent, failed, removed };
+}
+
+export const PUSH_WEBHOOK_PREFIX = 'push:webhook:';
+
+export async function dispatchWebhookNotifications(
+  kv: PushKvStore,
+  notice: SundayEventNotice | null,
+  summaryText?: string | null,
+  fetchImpl: typeof fetch = fetch
+): Promise<number> {
+  if (!notice?.noticeId) return 0;
+  // 웹훅 중복 방지: 공지당 1회(이미지까지 같으면 스킵).
+  const dedupeKey = `${PUSH_WEBHOOK_PREFIX}last:${notice.noticeId}`;
+  try {
+    const already = await kv.get<{ imageUrl: string }>(dedupeKey, 'json');
+    if (already && already.imageUrl === notice.imageUrl) return 0;
+  } catch {
+    // 읽기 실패 시 전송 진행
+  }
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await kv.list({ prefix: PUSH_WEBHOOK_PREFIX, cursor });
+    for (const entry of page.keys) keys.push(entry.name);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  if (keys.length === 0) return 0;
+  const payload = buildSundayPushPayload(notice, summaryText, 'new');
+  let sent = 0;
+  await Promise.all(
+    keys.map(async (key) => {
+      try {
+        const record = await kv.get<{ url: string }>(key, 'json');
+        if (!record?.url) return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), PUSH_FETCH_TIMEOUT_MS);
+        try {
+          const res = await fetchImpl(record.url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+          if (res.ok) sent++;
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        // 웹훅 실패는 로그 없이 건너뛴다(best-effort)
+      }
+    })
+  );
+  console.log(JSON.stringify({ message: 'push_webhooks_dispatched', count: keys.length, sent }));
+  try {
+    await kv.put(dedupeKey, JSON.stringify({ imageUrl: notice.imageUrl, sentAt: new Date().toISOString() }), {
+      expirationTtl: PUSH_SUB_TTL_SECONDS,
+    });
+  } catch {
+    // 중복 방지 키 기록 실패는 무시
+  }
+  return sent;
 }
 
 // 테스트 알림 전용 발송: 워커 안에서 KV를 바로 조회하므로 외부에서 구독자마다

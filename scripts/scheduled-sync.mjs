@@ -15,11 +15,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { backfillArchivedNoticeImageSize, refreshDueArchivedNotices } from '../worker/archive.ts';
 import { probeImageDimensions } from '../worker/image-size.ts';
+import { dispatchWebhookNotifications } from '../worker/push.ts';
 import { createNoticeSanitizer } from './sanitize-notice.mjs';
 import {
   DEFAULT_NOTICE_FETCH_RETRY,
   KV_CACHE_KEY,
   KV_TTL_SECONDS,
+  dispatchDueReminders,
   isNoticeEventActive,
   readCachedSundayEvent,
   readSyncState,
@@ -247,6 +249,8 @@ export async function runScheduledSyncJob({
     );
     if (probeImage) await backfillActiveNoticeImageSize(kv, cached, fetchImpl, now);
     await refreshDueArchivedNotices(kv, apiKey, now, fetchImpl, postProcess);
+    await dispatchDueReminders(kv, vapid, now);
+    await dispatchWebhookNotifications(kv, cached?.notice ?? null);
     return {
       scheduled: { action: 'skipped_active_notice', attempts: state?.attempts ?? 0 },
       periodic: { action: 'skipped_active_notice' },
@@ -264,6 +268,9 @@ export async function runScheduledSyncJob({
         ? { action: 'skipped_after_scheduled' }
         : { action: 'skipped_fresh' };
   await refreshDueArchivedNotices(kv, apiKey, now, fetchImpl, postProcess);
+  await dispatchDueReminders(kv, vapid, now);
+  const afterSync = await readCachedSundayEvent(kv);
+  await dispatchWebhookNotifications(kv, afterSync?.notice ?? null);
   const ok = scheduled.action !== 'failed' && periodic.action !== 'failed';
   return { scheduled, periodic, ok };
 }
