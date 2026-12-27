@@ -794,6 +794,7 @@ export async function dispatchSundayReminder(
 }
 
 export const PUSH_WEBHOOK_PREFIX = 'push:webhook:';
+export const PUSH_WEBHOOK_LAST_PREFIX = 'sunday:push:webhook-last:v1:';
 
 async function signWebhookPayload(secret: string, body: string): Promise<string> {
   const encoder = new TextEncoder();
@@ -816,11 +817,17 @@ export async function dispatchWebhookNotifications(
   secret?: string | null
 ): Promise<number> {
   if (!notice?.noticeId) return 0;
-  // 웹훅 중복 방지: 공지당 1회(이미지까지 같으면 스킵).
-  const dedupeKey = `${PUSH_WEBHOOK_PREFIX}last:${notice.noticeId}`;
+  // 웹훅 중복 방지: 새 접두사 키와 구 접두사(push:webhook:last:)를 이중 읽기한다.
+  const dedupeKey = `${PUSH_WEBHOOK_LAST_PREFIX}${notice.noticeId}`;
+  const legacyDedupeKey = `${PUSH_WEBHOOK_PREFIX}last:${notice.noticeId}`;
   try {
-    const already = await kv.get<{ imageUrl: string }>(dedupeKey, 'json');
-    if (already && already.imageUrl === notice.imageUrl) return 0;
+    const [already, legacyAlready] = await Promise.all([
+      kv.get<{ imageUrl: string }>(dedupeKey, 'json'),
+      kv.get<{ imageUrl: string }>(legacyDedupeKey, 'json'),
+    ]);
+    if (already?.imageUrl === notice.imageUrl || legacyAlready?.imageUrl === notice.imageUrl) {
+      return 0;
+    }
   } catch {
     // 읽기 실패 시 전송 진행
   }
@@ -828,7 +835,10 @@ export async function dispatchWebhookNotifications(
   let cursor: string | undefined;
   do {
     const page = await kv.list({ prefix: PUSH_WEBHOOK_PREFIX, cursor });
-    for (const entry of page.keys) keys.push(entry.name);
+    for (const entry of page.keys) {
+      if (entry.name.startsWith(`${PUSH_WEBHOOK_PREFIX}last:`)) continue;
+      keys.push(entry.name);
+    }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   if (keys.length === 0) return 0;

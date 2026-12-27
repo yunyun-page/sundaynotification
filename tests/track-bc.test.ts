@@ -9,6 +9,7 @@ import type { SundayEventNotice } from '../worker/nexon.ts';
 import {
   KV_LAST_REMINDER_PREFIX,
   PUSH_SUB_PREFIX,
+  PUSH_WEBHOOK_LAST_PREFIX,
   buildSundayPushPayload,
   dispatchRetryQueue,
   dispatchSundayReminder,
@@ -321,10 +322,41 @@ test('B4: dispatchWebhookNotifications는 등록 웹훅에 서명 헤더와 함�
     assert.equal(req.body, expectedBody);
   }
 
-  // 같은 공지+이미지는 다시 보내지 않는다
+  // 같은 공지+이미지는 다시 보내지 않는다 (새 접두사 키에 저장)
+  assert.ok(await kv.get(`${PUSH_WEBHOOK_LAST_PREFIX}${notice.noticeId}`, 'json'));
   const again = await dispatchWebhookNotifications(kv, notice, '요약 문구', fetchImpl, 'webhook-secret');
   assert.equal(again, 0);
   assert.equal(requests.length, 2);
+
+  // 구 접두사 키(push:webhook:last:{id})만 남아 있어도 중복 발송을 막고,
+  // 웹훅이 0건이면 잔재 키를 대상으로 삼거나 새 중복방지 키를 쓰지 않는다.
+  let legacyPutCalls = 0;
+  const legacyBase = createMockKv({
+    'push:webhook:last:5299': { imageUrl: sampleNotice(5299).imageUrl },
+  });
+  const legacyKv: PushKvStore = {
+    ...legacyBase,
+    async put(key: string, value: string, options?: { expirationTtl?: number }) {
+      legacyPutCalls++;
+      await legacyBase.put(key, value, options);
+    },
+  };
+  assert.equal(await dispatchWebhookNotifications(legacyKv, sampleNotice(5299), null, fetchImpl), 0);
+  assert.equal(legacyPutCalls, 0);
+
+  const legacyOnlyList = createMockKv({
+    'push:webhook:last:5298': { imageUrl: 'https://cdn.example.com/old.png' },
+  });
+  let listOnlyPuts = 0;
+  const listOnlyKv: PushKvStore = {
+    ...legacyOnlyList,
+    async put(key: string, value: string, options?: { expirationTtl?: number }) {
+      listOnlyPuts++;
+      await legacyOnlyList.put(key, value, options);
+    },
+  };
+  assert.equal(await dispatchWebhookNotifications(listOnlyKv, sampleNotice(5299), null, fetchImpl), 0);
+  assert.equal(listOnlyPuts, 0);
 });
 
 test('B4: 웹훅 시크릿이 없으면 서명 헤더를 생략하고 웹훅이 없으면 0을 반환한다', async () => {

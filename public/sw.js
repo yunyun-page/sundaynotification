@@ -61,23 +61,27 @@ self.addEventListener('notificationclick', (event) => {
   // A1: 클릭(기본·액션 버튼 공지 보기)은 공식 공지(noticeUrl)를 우선으로 연다.
   const rawUrl = data.noticeUrl || data.url || '/';
   let targetUrl = self.location.origin + '/';
+  let isSameOrigin = true;
   try {
     const resolved = new URL(rawUrl, self.location.origin);
     if (resolved.origin === self.location.origin || resolved.protocol === 'https:') {
       targetUrl = resolved.toString();
+      isSameOrigin = resolved.origin === self.location.origin;
     }
   } catch {
     // fallback to origin root
   }
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
-      for (const client of clientsList) {
-        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          return client.focus();
-        }
-      }
-      return self.clients.openWindow(targetUrl);
-    })
+    isSameOrigin && event.action !== 'open_notice'
+      ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
+          for (const client of clientsList) {
+            if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+              return client.focus();
+            }
+          }
+          return self.clients.openWindow(targetUrl);
+        })
+      : self.clients.openWindow(targetUrl)
   );
 });

@@ -24,6 +24,7 @@ import {
   KV_TTL_SECONDS,
   dispatchDueReminders,
   isNoticeEventActive,
+  readCachedAiSummary,
   readCachedSundayEvent,
   readSyncState,
   runPeriodicRefresh,
@@ -252,7 +253,8 @@ export async function runScheduledSyncJob({
     if (probeImage) await backfillActiveNoticeImageSize(kv, cached, fetchImpl, now);
     await refreshDueArchivedNotices(kv, apiKey, now, fetchImpl, postProcess);
     await dispatchDueReminders(kv, vapid, now);
-    await dispatchWebhookNotifications(kv, cached?.notice ?? null, null, fetchImpl, webhookSecret);
+    const activeSummary = (await readCachedAiSummary(kv, cached.notice))?.summary ?? null;
+    await dispatchWebhookNotifications(kv, cached.notice, activeSummary, fetchImpl, webhookSecret);
     await dispatchRetryQueue(kv, vapid, fetchImpl);
     return {
       scheduled: { action: 'skipped_active_notice', attempts: state?.attempts ?? 0 },
@@ -273,7 +275,10 @@ export async function runScheduledSyncJob({
   await refreshDueArchivedNotices(kv, apiKey, now, fetchImpl, postProcess);
   await dispatchDueReminders(kv, vapid, now);
   const afterSync = await readCachedSundayEvent(kv);
-  await dispatchWebhookNotifications(kv, afterSync?.notice ?? null, null, fetchImpl, webhookSecret);
+  const afterSummary = afterSync?.notice
+    ? (await readCachedAiSummary(kv, afterSync.notice))?.summary ?? null
+    : null;
+  await dispatchWebhookNotifications(kv, afterSync?.notice ?? null, afterSummary, fetchImpl, webhookSecret);
   await dispatchRetryQueue(kv, vapid, fetchImpl);
   const ok = scheduled.action !== 'failed' && periodic.action !== 'failed';
   return { scheduled, periodic, ok };
