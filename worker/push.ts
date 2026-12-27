@@ -1,5 +1,6 @@
 import { buildPushPayload } from '@block65/webcrypto-web-push';
 import { parseYmd } from './date-format.ts';
+import { fetchWithTimeout } from './fetch-utils.ts';
 import type { SundayEventNotice } from './nexon.ts';
 import { SITE_ORIGIN } from './seo.ts';
 
@@ -562,19 +563,16 @@ async function sendPayloadToSubscription(
       vapid
     );
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), fetchTimeoutMs);
-    let res: Response;
-    try {
-      res = await fetchImpl(sub.endpoint, {
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      sub.endpoint,
+      {
         method: built.method,
         headers: built.headers,
         body: built.body,
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+      },
+      fetchTimeoutMs
+    );
 
     if (res.status === 404 || res.status === 410) return 'expired';
     return res.ok ? 'sent' : 'failed';
@@ -851,22 +849,20 @@ export async function dispatchWebhookNotifications(
       try {
         const record = await kv.get<{ url: string }>(key, 'json');
         if (!record?.url) return;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), PUSH_FETCH_TIMEOUT_MS);
-        try {
-          const res = await fetchImpl(record.url, {
+        const res = await fetchWithTimeout(
+          fetchImpl,
+          record.url,
+          {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
               ...(signature ? { 'x-webhook-signature': signature } : {}),
             },
             body,
-            signal: controller.signal,
-          });
-          if (res.ok) sent++;
-        } finally {
-          clearTimeout(timer);
-        }
+          },
+          PUSH_FETCH_TIMEOUT_MS
+        );
+        if (res.ok) sent++;
       } catch {
         // 웹훅 실패는 로그 없이 건너뛴다(best-effort)
       }

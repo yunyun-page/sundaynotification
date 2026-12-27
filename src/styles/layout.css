@@ -421,23 +421,6 @@
   text-overflow: ellipsis;
 }
 
-.event-period-full {
-  display: none;
-}
-
-.event-period-short {
-  display: inline;
-}
-
-.event-title {
-  margin: 0;
-  font-size: clamp(20px, 4vw, 24px);
-  font-weight: 800;
-  line-height: 1.3;
-  letter-spacing: -0.03em;
-  color: var(--color-text-strong);
-}
-
 .event-actions {
   display: flex;
   align-items: center;
@@ -532,76 +515,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-}
-
-/* iOS 홈 화면 추가 안내 (홈 상단) */
-.ios-install-notice {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin: 16px 16px 0;
-  padding: 16px;
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-}
-
-.ios-install-icon {
-  color: var(--brand-primary);
-  display: flex;
-  flex: none;
-  padding-top: 2px;
-}
-
-.ios-install-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.ios-install-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text-strong);
-}
-
-.ios-install-desc {
-  margin: 8px 0 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--color-text-subtle);
-}
-
-.ios-install-text .ios-install-notice-action {
-  margin-top: 12px;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 0;
-  background: transparent;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-link);
-}
-
-.ios-install-close {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  margin: -8px -8px 0 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.ios-install-close:hover {
-  background: var(--glass-bg-hover);
 }
 
 /* 상태 화면 (로딩·빈 상태·404) */
@@ -1199,7 +1112,7 @@ dialog.push-guide-backdrop:not(:modal) {
   color: var(--color-text-strong);
 }
 
-.secret-chat-close {
+.modal-close-btn {
   width: 44px;
   height: 44px;
   border: 0;
@@ -1213,7 +1126,7 @@ dialog.push-guide-backdrop:not(:modal) {
   transition: background 0.2s ease;
 }
 
-.secret-chat-close:hover {
+.modal-close-btn:hover {
   background: var(--glass-bg-hover);
 }
 

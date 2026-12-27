@@ -10,45 +10,7 @@ import { createNoticeSanitizer } from '../scripts/sanitize-notice.mjs';
 import { KV_CACHE_KEY, KV_SYNC_STATE_KEY, runScheduledSync } from '../worker/sync.ts';
 import { getKstDateString } from '../worker/nexon.ts';
 import type { SundayEventNotice } from '../worker/nexon.ts';
-
-interface MockKv {
-  map: Map<string, string>;
-  get<T>(key: string, type?: string): Promise<T | null>;
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
-  delete(key: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string }): Promise<{
-    keys: Array<{ name: string }>;
-    list_complete: boolean;
-    cursor?: string;
-  }>;
-}
-
-function createMockKv(initial: Record<string, unknown> = {}): MockKv {
-  const map = new Map<string, string>(
-    Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)])
-  );
-  return {
-    map,
-    async get<T>(key: string): Promise<T | null> {
-      const raw = map.get(key);
-      return raw ? (JSON.parse(raw) as T) : null;
-    },
-    async put(key: string, value: string): Promise<void> {
-      map.set(key, value);
-    },
-    async delete(key: string): Promise<void> {
-      map.delete(key);
-    },
-    async list(options?: { prefix?: string; cursor?: string }) {
-      const prefix = options?.prefix ?? '';
-      const keys = Array.from(map.keys())
-        .filter((k) => k.startsWith(prefix))
-        .sort()
-        .map((name) => ({ name }));
-      return { keys, list_complete: true };
-    },
-  };
-}
+import { createMockKv } from './helpers.ts';
 
 function sampleNotice(id = 1425): SundayEventNotice {
   return {

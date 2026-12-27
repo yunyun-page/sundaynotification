@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetch-utils.ts';
 import { probeImageDimensions } from './image-size.ts';
 
 const API_BASE = 'https://open.api.nexon.com/maplestory/v1';
@@ -358,13 +359,13 @@ async function fetchWebNoticeContent(
   }
   if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== WEB_NOTICE_HOST) return null;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetchImpl(url.toString(), {
-      signal: controller.signal,
-      headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0' },
-    });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      url.toString(),
+      { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0' } },
+      FETCH_TIMEOUT_MS
+    );
     if (!res.ok) {
       console.error(
         JSON.stringify({
@@ -392,8 +393,6 @@ async function fetchWebNoticeContent(
       })
     );
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -457,20 +456,16 @@ function parseApiRefTimeMs(value: string | undefined | null): number | null {
 }
 
 async function getJson<T>(fetchImpl: typeof fetch, url: string, apiKey: string): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetchImpl(url, {
-      signal: controller.signal,
-      headers: { accept: 'application/json', 'x-nxopen-api-key': apiKey },
-    });
-    if (!res.ok) {
-      throw new Error(`Nexon API responded ${res.status}`);
-    }
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    url,
+    { headers: { accept: 'application/json', 'x-nxopen-api-key': apiKey } },
+    FETCH_TIMEOUT_MS
+  );
+  if (!res.ok) {
+    throw new Error(`Nexon API responded ${res.status}`);
   }
+  return (await res.json()) as T;
 }
 
 export async function fetchSundayEvent(

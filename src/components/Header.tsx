@@ -47,7 +47,6 @@ export function Header({
 }: HeaderProps) {
   const [pushGuideOpen, setPushGuideOpen] = useState(false);
   const [floatingHidden, setFloatingHidden] = useState(false);
-  const headerRef = useRef<HTMLDivElement>(null);
   const hiddenRef = useRef(false);
   const pushButtonRef = useRef<HTMLButtonElement>(null);
   // 알림 모달의 포커스 관리: 열릴 때 안쪽으로 이동, Tab 순환, 닫히면 종 버튼으로 복귀.
@@ -125,7 +124,6 @@ export function Header({
   return (
     <>
     <div
-      ref={headerRef}
       className={`header-wrapper${floatingHidden ? ' is-floating-hidden' : ''}`}
     >
     <header className={`site-header${isArchive ? ' is-archive' : ''}`}>
@@ -246,7 +244,7 @@ export function Header({
               </span>
               <button
                 type="button"
-                className="secret-chat-close"
+                className="modal-close-btn"
                 aria-label="알림 안내 닫기"
                 onClick={pushGuide.close}
               >

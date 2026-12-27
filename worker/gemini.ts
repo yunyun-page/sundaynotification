@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetch-utils.ts';
 import { sanitizeUrl } from './nexon.ts';
 import type { SundayEventNotice } from './nexon.ts';
 
@@ -136,21 +137,6 @@ function clampText(value: string, maxChars: number): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxChars) return trimmed;
   return `${trimmed.slice(0, maxChars - 1).trimEnd()}…`;
-}
-
-async function fetchWithTimeout(
-  fetchImpl: typeof fetch,
-  url: string,
-  init: RequestInit,
-  timeoutMs: number
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchImpl(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 async function resolveMimeTypeByHead(url: string, fetchImpl: typeof fetch): Promise<string | null> {

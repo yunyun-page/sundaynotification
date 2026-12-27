@@ -20,50 +20,12 @@ import {
   saveSubscription,
   validatePushSubscription,
 } from '../worker/push.ts';
-import type { PushKvStore, StoredPushSubscription, VapidConfig } from '../worker/push.ts';
+import type { PushKvStore, StoredPushSubscription } from '../worker/push.ts';
 import { KV_CACHE_KEY, dispatchDueReminders } from '../worker/sync.ts';
 import type { InitialPage } from '../src/page-types.ts';
+import { createMockKv, generateTestVapid } from './helpers.ts';
 
 const now = new Date('2026-12-26T01:00:00Z');
-
-function createMockKv(initial: Record<string, unknown> = {}) {
-  const map = new Map<string, string>(
-    Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)])
-  );
-  const kv = {
-    map,
-    async get<T>(key: string, _type?: string): Promise<T | null> {
-      const raw = map.get(key);
-      return raw ? (JSON.parse(raw) as T) : null;
-    },
-    async put(key: string, value: string, _options?: { expirationTtl?: number }): Promise<void> {
-      map.set(key, value);
-    },
-    async delete(key: string): Promise<void> {
-      map.delete(key);
-    },
-    async list(options?: { prefix?: string; cursor?: string }) {
-      const prefix = options?.prefix ?? '';
-      const keys = Array.from(map.keys())
-        .filter((k) => k.startsWith(prefix))
-        .sort()
-        .map((name) => ({ name }));
-      return { keys, list_complete: true };
-    },
-  };
-  return kv;
-}
-
-async function generateTestVapid(): Promise<VapidConfig> {
-  const kp = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    true,
-    ['sign', 'verify']
-  );
-  const pubRaw = Buffer.from(await crypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url');
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  return { subject: 'mailto:test@example.com', publicKey: pubRaw, privateKey: jwk.d ?? '' };
-}
 
 function subFor(suffix: string) {
   return {

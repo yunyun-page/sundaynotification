@@ -21,9 +21,8 @@ import {
   PUSH_SUB_PREFIX,
   notifySubscribersIfNewImage,
   saveSubscription,
-  validatePushSubscription,
 } from '../worker/push.ts';
-import type { PushKvStore, VapidConfig } from '../worker/push.ts';
+import { createMockKv, generateTestVapid, SAMPLE_PUSH_SUB as sampleSub } from './helpers.ts';
 import {
   KV_CACHE_KEY,
   isKstFriday,
@@ -58,54 +57,6 @@ function notice(id: number, title: string, startOffset: number, endOffset: numbe
     date_event_end: iso(endOffset),
   };
 }
-
-function createMockKv(initial: Record<string, unknown> = {}): PushKvStore {
-  const map = new Map<string, string>(
-    Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)])
-  );
-  return {
-    async get<T>(key: string): Promise<T | null> {
-      const raw = map.get(key);
-      return raw ? (JSON.parse(raw) as T) : null;
-    },
-    async put(key: string, value: string): Promise<void> {
-      map.set(key, value);
-    },
-    async delete(key: string): Promise<void> {
-      map.delete(key);
-    },
-    async list(options?: { prefix?: string }) {
-      const prefix = options?.prefix ?? '';
-      const keys = Array.from(map.keys())
-        .filter((k) => k.startsWith(prefix))
-        .map((name) => ({ name }));
-      return { keys, list_complete: true };
-    },
-  };
-}
-
-async function generateTestVapid(): Promise<VapidConfig> {
-  const kp = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    true,
-    ['sign', 'verify']
-  );
-  const pubRaw = Buffer.from(await crypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url');
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  return {
-    subject: 'mailto:test@example.com',
-    publicKey: pubRaw,
-    privateKey: jwk.d ?? '',
-  };
-}
-
-const sampleSub = {
-  endpoint: 'https://fcm.googleapis.com/fcm/send/example-token-123456',
-  keys: {
-    p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
-    auth: 'tBHItJI5svbpez7KI4CCXg',
-  },
-};
 
 const notices = [
   notice(1, '[썬데이 메이플] 매주 일요일 특별한 혜택!', -2 * day, -60_000),
@@ -327,13 +278,6 @@ test('toApiResponse: 만료된 캐시 공지 자동 숨김', () => {
   };
   assert.ok(toApiResponse(cached, new Date('2026-05-24T23:59:59+09:00')).notice !== null);
   assert.equal(toApiResponse(cached, new Date('2026-05-25T00:00:00+09:00')).notice, null);
-});
-
-test('validatePushSubscription 검증', () => {
-  assert.ok(validatePushSubscription(sampleSub) !== null);
-  assert.equal(validatePushSubscription({ ...sampleSub, endpoint: 'http://insecure.example/push' }), null);
-  assert.equal(validatePushSubscription({ ...sampleSub, endpoint: 'https://localhost/push' }), null);
-  assert.equal(validatePushSubscription({ endpoint: sampleSub.endpoint, keys: { p256dh: 'bad', auth: 'bad' } }), null);
 });
 
 // ---------- 대표 이미지 크기 조회 (러너 전용) ----------

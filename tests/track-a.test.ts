@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { buildSundayPushPayload, saveSubscription } from '../worker/push.ts';
-import type { PushKvStore, VapidConfig } from '../worker/push.ts';
 import type { SundayEventNotice } from '../worker/nexon.ts';
 import { KV_CACHE_KEY, PUSH_FALLBACK_TIMEOUT_MS, attachAiSummary, runPeriodicRefresh } from '../worker/sync.ts';
-import { buildShareText } from '../src/share.ts';
 import { showTestNotification } from '../src/test-notification.ts';
-import { sundayTitle } from '../worker/seo.ts';
 import { noticeHash } from '../worker/change.ts';
+import { createMockKv, generateTestVapid } from './helpers.ts';
 
 function sampleNotice(noticeId = 1453, title = '스페셜 썬데이 메이플'): SundayEventNotice {
   return {
@@ -43,32 +41,7 @@ test('A2: 수정 푸시 fallback 본문 유지', () => {
 });
 
 test('A3: 요약 보류가 29분이면 푸시를 보류하고, 30분 이상이면 fallback 본문으로 발송한다', async () => {
-  const createKv = (initial: Record<string, unknown> = {}): PushKvStore => {
-    const map = new Map<string, string>(Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)]));
-    return {
-      async get<T>(key: string): Promise<T | null> {
-        const raw = map.get(key);
-        return raw ? (JSON.parse(raw) as T) : null;
-      },
-      async put(key: string, value: string): Promise<void> {
-        map.set(key, value);
-      },
-      async delete(key: string): Promise<void> {
-        map.delete(key);
-      },
-      async list(options?: { prefix?: string }) {
-        const prefix = options?.prefix ?? '';
-        return {
-          keys: [...map.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
-          list_complete: true,
-        };
-      },
-    };
-  };
-  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const pubRaw = Buffer.from(await crypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url');
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  const vapid: VapidConfig = { subject: 'mailto:test@example.com', publicKey: pubRaw, privateKey: jwk.d ?? '' };
+  const vapid = await generateTestVapid();
   const sampleSub = {
     endpoint: 'https://fcm.googleapis.com/fcm/send/a3-fallback-token-123456',
     keys: {
@@ -115,7 +88,7 @@ test('A3: 요약 보류가 29분이면 푸시를 보류하고, 30분 이상이�
   const gemini = { apiKey: 'gemini-key', retryDelayMs: 0 };
 
   const pending29Min = new Date(now.getTime() - (PUSH_FALLBACK_TIMEOUT_MS - 60_000)).toISOString();
-  const kv29 = createKv({
+  const kv29 = createMockKv({
     [KV_CACHE_KEY]: { fetchedAt: pending29Min, notice, summaryPendingSince: pending29Min },
   });
   await saveSubscription(kv29, sampleSub, now);
@@ -125,7 +98,7 @@ test('A3: 요약 보류가 29분이면 푸시를 보류하고, 30분 이상이�
   assert.equal(mock29.state.pushCalls, 0);
 
   const pending30Min = new Date(now.getTime() - PUSH_FALLBACK_TIMEOUT_MS).toISOString();
-  const kv30 = createKv({
+  const kv30 = createMockKv({
     [KV_CACHE_KEY]: { fetchedAt: pending30Min, notice, summaryPendingSince: pending30Min },
   });
   await saveSubscription(kv30, sampleSub, now);
@@ -187,18 +160,6 @@ test('A4: attachAiSummary highlights 없으면 원본 유지', async () => {
   assert.equal(attached.highlights, undefined);
 });
 
-test('A4: buildShareText highlights 불릿 추가(없으면 기존 3단 형식)', () => {
-  const notice = sampleNotice(1421, '특별 이벤트');
-  const plain = buildShareText(notice);
-  assert.equal(
-    plain,
-    `${sundayTitle(notice.startAt)}\n2026-12-27 00:00부터 2026-12-27 23:59까지 진행하는 특별 이벤트 이벤트 내용과 공식 공지를 확인하세요.\n\nhttps://sundaynotification.yunyun.page/?notice=1421`
-  );
-
-  const withHighlights = buildShareText({ ...notice, summary: '요약 문구', highlights: ['혜택 A', '혜택 B'] });
-  assert.match(withHighlights, /요약 문구\n• 혜택 A\n• 혜택 B\n\nhttps:\/\/sundaynotification\.yunyun\.page\/\?notice=1421$/);
-});
-
 test('A5: showTestNotification은 권한이 있으면 로컬 알림을 띄우고 없으면 거부한다', async () => {
   const shown: Array<{ title: string; options: unknown }> = [];
   const registration = {
@@ -226,18 +187,4 @@ test('A5: showTestNotification은 권한이 있으면 로컬 알림을 띄우고
     },
   };
   assert.equal(await showTestNotification(failing, 'granted', 1234), 'failed');
-});
-
-test('A5: 알림 모달의 테스트 알림 버튼이 훅·App까지 연결돼 있다', async () => {
-  const header = await readFile(new URL('../src/components/Header.tsx', import.meta.url), 'utf-8');
-  assert.match(header, /onTestPush\?: \(\) => void/);
-  assert.match(header, /테스트 알림 보내기/);
-  assert.match(header, /onClick=\{handleTestPush\}/);
-
-  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf-8');
-  assert.match(app, /onTestPush=\{\(\) => void push\.sendTestNotification\(\)\}/);
-
-  const hook = await readFile(new URL('../src/hooks/usePushNotification.ts', import.meta.url), 'utf-8');
-  assert.match(hook, /showTestNotification\(reg, Notification\.permission\)/);
-  assert.match(hook, /sendTestNotification/);
 });

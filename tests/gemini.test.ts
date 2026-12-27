@@ -21,60 +21,12 @@ import {
   buildSundayPushPayload,
   saveSubscription,
 } from '../worker/push.ts';
-import type { PushKvStore, VapidConfig } from '../worker/push.ts';
+import { createMockKv, generateTestVapid, SAMPLE_PUSH_SUB as sampleSub } from './helpers.ts';
 import { aiSummaryCacheKey, runScheduledSync, syncSundayEventToKv } from '../worker/sync.ts';
 import type { CachedAiSummary } from '../worker/sync.ts';
 
 const now = new Date('2026-05-25T10:00:00+09:00');
 const day = 24 * 60 * 60 * 1000;
-
-function createMockKv(initial: Record<string, unknown> = {}): PushKvStore {
-  const map = new Map<string, string>(
-    Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)])
-  );
-  return {
-    async get<T>(key: string): Promise<T | null> {
-      const raw = map.get(key);
-      return raw ? (JSON.parse(raw) as T) : null;
-    },
-    async put(key: string, value: string): Promise<void> {
-      map.set(key, value);
-    },
-    async delete(key: string): Promise<void> {
-      map.delete(key);
-    },
-    async list(options?: { prefix?: string }) {
-      const prefix = options?.prefix ?? '';
-      const keys = Array.from(map.keys())
-        .filter((k) => k.startsWith(prefix))
-        .map((name) => ({ name }));
-      return { keys, list_complete: true };
-    },
-  };
-}
-
-async function generateTestVapid(): Promise<VapidConfig> {
-  const kp = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    true,
-    ['sign', 'verify']
-  );
-  const pubRaw = Buffer.from(await crypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url');
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  return {
-    subject: 'mailto:test@example.com',
-    publicKey: pubRaw,
-    privateKey: jwk.d ?? '',
-  };
-}
-
-const sampleSub = {
-  endpoint: 'https://fcm.googleapis.com/fcm/send/example-token-123456',
-  keys: {
-    p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
-    auth: 'tBHItJI5svbpez7KI4CCXg',
-  },
-};
 
 function sundayNotice(overrides: Partial<SundayEventNotice> = {}): SundayEventNotice {
   return {

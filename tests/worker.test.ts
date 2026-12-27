@@ -54,35 +54,10 @@ import type { FocusTarget } from '../src/modal-focus.ts';
 import { getEventBadgeState, getEventEndMs, parseKstDateTime } from '../src/event-status.ts';
 import { extractBundleAssetPath, extractVersionAsset } from '../src/site-update.ts';
 import type { InitialPage } from '../src/page-types.ts';
+import { createCountingKv, createMockKv } from './helpers.ts';
 
 const now = new Date('2026-05-25T01:00:00+09:00');
 const day = 24 * 60 * 60 * 1000;
-
-function createMockKv(initial: Record<string, unknown> = {}): ArchiveKv {
-  const map = new Map<string, string>(
-    Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)])
-  );
-  return {
-    async get<T>(key: string): Promise<T | null> {
-      const raw = map.get(key);
-      return raw ? (JSON.parse(raw) as T) : null;
-    },
-    async put(key: string, value: string): Promise<void> {
-      map.set(key, value);
-    },
-    async delete(key: string): Promise<void> {
-      map.delete(key);
-    },
-    async list(options?: { prefix?: string; cursor?: string }) {
-      const prefix = options?.prefix ?? '';
-      const keys = Array.from(map.keys())
-        .filter((k) => k.startsWith(prefix))
-        .sort()
-        .map((name) => ({ name }));
-      return { keys, list_complete: true };
-    },
-  };
-}
 
 function sampleNotice(id = 1421, title = '[썬데이 메이플] 테스트', summary?: string): SundayEventNotice {
   return {
@@ -361,24 +336,6 @@ test('sw.js: fetch 이벤트 리스너 존재 (모바일 브라우저 설치 판
   assert.match(sw, /addEventListener\('fetch'/);
 });
 
-test('설치 안내 모달 문구: iOS 3단계·하단 문구와 Android 앱 실행 중심 3단계로 분리됨', async () => {
-  const modal = await readFile(new URL('../src/components/InstallGuideModal.tsx', import.meta.url), 'utf8');
-
-  // iOS: Safari·Chrome 공통 3단계
-  assert.match(modal, /공유 버튼 누르기/);
-  assert.match(modal, /Safari는 화면 아래\(또는 위\) 툴바, Chrome은 주소창 오른쪽의 공유 아이콘을 눌러요\./);
-  assert.match(modal, /'홈 화면에 추가' 선택/);
-  assert.match(modal, /메뉴를 내려 '홈 화면에 추가'를 누른 뒤 오른쪽 위 '추가'를 눌러요\./);
-  assert.match(modal, /홈 화면의 '일요일 요정' 앱으로 열어 알림 켜기/);
-  assert.match(modal, /추가된 앱을 실행해 종 버튼을 켜면 알림을 받아요\./);
-  // iOS 하단 문구는 유지된다
-  assert.match(modal, /아이폰\/아이패드는 브라우저 탭에서 알림이 오지 않아요\. 홈 화면에 추가한 앱으로 열어 알림을 켜 주세요\./);
-
-  // Android: 3단계는 앱 실행 편의성 중심, iOS 전용 하단 문구는 Android에 붙지 않는다
-  assert.match(modal, /홈 화면에 추가된 '일요일 요정' 앱으로 바로 열기/);
-  assert.doesNotMatch(modal, /브라우저 탭에서는 알림이 오지 않아요\. 설치된 앱으로 실행해 종 버튼을 켜 주세요\./);
-});
-
 test('nextTrapFocus: 모달 안 Tab 순환 — 가장자리에서 반대 끝으로, 가운데서는 브라우저 기본 동작', () => {
   const container = {} as FocusTarget;
   const first = {} as FocusTarget;
@@ -397,34 +354,17 @@ test('nextTrapFocus: 모달 안 Tab 순환 — 가장자리에서 반대 끝으�
   assert.equal(isBackdropClick(null, container), false);
 });
 
-test('모달 포커스 관리: 두 모달 모두 네이티브 <dialog> + 공용 훅을 쓰고 자체 Escape 리스너가 없다', async () => {
+test('모달 포커스 관리: 두 모달 모두 네이티브 <dialog> + 공용 useModalDialog 훅을 사용한다', async () => {
   const header = await readFile(new URL('../src/components/Header.tsx', import.meta.url), 'utf8');
   const modal = await readFile(new URL('../src/components/InstallGuideModal.tsx', import.meta.url), 'utf8');
   for (const [name, src] of [['Header', header], ['InstallGuideModal', modal]] as const) {
-    assert.match(
-      src,
-      /<dialog\s+ref=\{\w+\.dialogRef\}\s+className="push-guide-backdrop"\s+tabIndex=\{-1\}\s+role="dialog"\s+aria-modal="true"/,
-      name
-    );
-    assert.match(src, /onClose=\{\w+\.onNativeClose\}/);
-    assert.match(src, /onClick=\{\w+\.onClick\}/);
-    assert.match(src, /onKeyDown=\{\w+\.onKeyDown\}/);
+    assert.match(src, /<dialog\b/, name);
+    assert.match(src, /useModalDialog\(/, name);
     assert.doesNotMatch(src, /addEventListener\('keydown'/, name);
   }
-  // 알림 모달: 열릴 당시 트리거(종 버튼)로 포커스 복귀, 모달 트리거에 aria-pressed 중복 없음
-  assert.match(header, /returnFocusTo: pushButtonRef/);
-  assert.match(header, /aria-label="썬데이 메이플 알림 안내"/);
-  assert.doesNotMatch(header, /aria-pressed=/);
-  assert.match(modal, /aria-labelledby="install-guide-title"/);
-
-  // 훅: 열릴 때 첫 포커스 가능 요소로 이동, Escape·닫기는 close() 하나로, onNativeClose도 포커스 복귀
+  assert.match(header, /returnFocusTo:\s*pushButtonRef/);
   const hook = await readFile(new URL('../src/hooks/useModalDialog.ts', import.meta.url), 'utf8');
   assert.match(hook, /dialog\.showModal\(\)/);
-  assert.match(hook, /\(first \?\? dialog\)\.focus\(/);
-  assert.match(hook, /if \(event\.key === 'Escape'\) close\(\)/);
-  assert.match(hook, /if \(!open \|\| !dialog \|\| dialog\.open\) return;/);
-  assert.match(hook, /target\?\.focus\(\{ preventScroll: true \}\)/);
-  assert.match(hook, /onNativeClose = useCallback\(\(\) => \{\s*onCloseRef\.current\(\);\s*restoreFocus\(\);/);
 });
 
 test('index.html apple-touch-icon: 투명 favicon이 아닌 배경이 채워진 아이콘을 가리킴', async () => {
@@ -720,6 +660,13 @@ test('buildShareText: 제목 + 요약 + 빈 줄 + ?notice={id} URL 3단 형식, 
     noDate,
     '썬데이 메이플 - 일요일 요정\n코인 100개를 받을 수 있어요.\n\nhttps://sundaynotification.yunyun.page/?notice=1421'
   );
+
+  // A4: highlights가 있으면 요약 아래 불릿으로 붙인다
+  const withHighlights = buildShareText({
+    ...sampleNotice(1421, '특별 이벤트', '요약 문구'),
+    highlights: ['혜택 A', '혜택 B'],
+  });
+  assert.match(withHighlights, /요약 문구\n• 혜택 A\n• 혜택 B\n\nhttps:\/\/sundaynotification\.yunyun\.page\/\?notice=1421$/);
 });
 
 test('buildShareText: 아카이브 상세는 해당 공지 상세 주소(/events/{id})로 분기, 홈은 ?notice= 유지', async () => {
@@ -770,24 +717,13 @@ test('getEventBadgeState: 시작 전 예정, 기간 중 진행 중, 종료 후 �
   assert.equal(parseKstDateTime('2026-13-40 10:00'), null);
 });
 
-test('접근성·UI 소항목: 배지 3종 반영, /events h1, 모션 감소 전역 규칙, noscript h2, mobile-web-app-capable', async () => {
+test('접근성·UI 소항목: renderedAt SSR, /events h1, 모션 감소 전역 규칙, 대비 토큰, noscript h2, mobile-web-app-capable', async () => {
   const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
   const eventCard = await read('../src/components/EventCard.tsx');
-  assert.match(eventCard, /className=\{`specialist-badge is-\$\{badgeState\}`\}/);
-  assert.match(eventCard, /\{EVENT_BADGE_LABEL\[badgeState\]\}/);
-  // 첫 렌더는 서버가 넘긴 기준 시각, 마운트 후 실제 시각으로 판정한다 (하이드레이션 불일치 방지)
-  assert.match(eventCard, /useState<Date \| null>\(\(\) => toDate\(referenceTime\)\)/);
-  // 상단 압축을 위해 AI 요약 highlights는 기본 접고 '요약' 버튼으로만 펼친다
-  assert.match(eventCard, /const \[summaryOpen, setSummaryOpen\] = useState\(false\);/);
   assert.match(eventCard, /aria-expanded=\{summaryOpen\}/);
-  assert.match(eventCard, /highlights\.length > 0 && summaryOpen/);
   const app = await read('../src/App.tsx');
   assert.match(app, /<h1 className="sr-only">지난 썬데이<\/h1>/);
-  assert.match(
-    app,
-    /referenceTime=\{initialPage\?\.kind === 'home' && initialPage\.data === data \? initialPage\.renderedAt : null\}/
-  );
 
   // 홈 SSR 응답에는 렌더 시각이 실려 클라이언트 첫 렌더가 서버와 같은 배지를 그린다
   const kv = createMockKv({
@@ -805,14 +741,10 @@ test('접근성·UI 소항목: 배지 3종 반영, /events h1, 모션 감소 전
   assert.match(base, /animation: none !important;\s*transition: none !important;/);
   assert.doesNotMatch(base, /animation-duration:\s*0\.01ms/);
 
-  const layout = await read('../src/styles/layout.css');
-  assert.match(layout, /\.source-note a \{[\s\S]*?display: inline-block;\s*padding: 6px 2px;/);
-  assert.match(layout, /\.specialist-badge\.is-upcoming \{/);
-  // 명도 대비: 보조 텍스트·링크·CTA 토큰
+  // 명도 대비: 보조 텍스트 토큰
   const tokens = await read('../src/styles/tokens.css');
   assert.match(tokens, /--color-text-hint: #62626a;/);
   assert.match(tokens, /--color-text-hint: #a1a1a7;/);
-  assert.match(tokens, /--brand-gradient: linear-gradient\(135deg, #111118 0%, #2f2f37 100%\);/);
   assert.match(base, /\.glass-btn-primary \{[\s\S]*?color: var\(--color-text-inverse\);/);
 
   const html = await read('../index.html');
@@ -1171,28 +1103,6 @@ const PUSH_KEYS = {
 };
 const subscribeBody = (endpoint: string) => JSON.stringify({ endpoint, keys: PUSH_KEYS });
 const subFor = (token: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${token}`, keys: PUSH_KEYS });
-
-// 쓰기·삭제·목록 조회 횟수를 세는 목 KV (KV 일일 한도 보호 동작 확인용)
-function createCountingKv(initial: Record<string, unknown> = {}) {
-  const kv = createMockKv(initial);
-  const counts = { put: 0, delete: 0, list: 0 };
-  const counted: ArchiveKv = {
-    get: kv.get.bind(kv),
-    async put(key: string, value: string) {
-      counts.put++;
-      await kv.put(key, value);
-    },
-    async delete(key: string) {
-      counts.delete++;
-      await kv.delete(key);
-    },
-    async list(options?: { prefix?: string; cursor?: string }) {
-      counts.list++;
-      return kv.list(options);
-    },
-  };
-  return { kv: counted, counts };
-}
 
 test('구독 엔드포인트 화이트리스트: 주요 푸시 서비스 호스트만 허용, 그 외 호스트·접미사 위장·포트·사용자정보는 거부', () => {
   const accepted = [

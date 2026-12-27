@@ -18,7 +18,6 @@ const EXACT_KEYS = new Set([
   'sunday:event:v1',
   'sunday:sync-state:v1',
   'sunday:push:last-notified:v1',
-  'sunday:archive-refresh-state:v1',
 ]);
 const KEY_PREFIXES = ['sunday:archive:', 'sunday:ai-summary:'];
 
@@ -58,9 +57,10 @@ function main() {
   }
 
   const tmpDir = mkdtempSync(join(tmpdir(), 'sunday-kv-pull-'));
-  let pulled = 0;
+  const bulkEntries = [];
+  const nowSeconds = Math.floor(Date.now() / 1000);
   try {
-    for (const [index, entry] of entries.entries()) {
+    for (const entry of entries) {
       const raw = runWrangler(['kv', 'key', 'get', entry.name, '--binding', BINDING, '--remote']);
       const value = raw.replace(/\r?\n$/, '');
       try {
@@ -70,25 +70,27 @@ function main() {
         continue;
       }
 
-      const filePath = join(tmpDir, `${index}.json`);
-      writeFileSync(filePath, value);
-      const putArgs = ['kv', 'key', 'put', entry.name, '--binding', BINDING, '--local', '--path', filePath];
+      const item = { key: entry.name, value };
       if (typeof entry.expiration === 'number') {
-        if (entry.expiration <= Math.floor(Date.now() / 1000)) {
+        if (entry.expiration <= nowSeconds) {
           console.warn(`skip ${entry.name}: already expired`);
           continue;
         }
-        putArgs.push('--expiration', String(entry.expiration));
+        item.expiration = entry.expiration;
       }
-      runWrangler(putArgs);
-      pulled++;
+      bulkEntries.push(item);
       console.log(`pulled ${entry.name} (${value.length} bytes)`);
+    }
+    if (bulkEntries.length > 0) {
+      const filePath = join(tmpDir, 'pull.json');
+      writeFileSync(filePath, JSON.stringify(bulkEntries));
+      runWrangler(['kv', 'bulk', 'put', filePath, '--binding', BINDING, '--local']);
     }
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  console.log(`Done: ${pulled} key(s) copied from cloud SUNDAY_KV to local KV.`);
+  console.log(`Done: ${bulkEntries.length} key(s) copied from cloud SUNDAY_KV to local KV.`);
 }
 
 try {

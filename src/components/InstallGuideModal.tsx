@@ -130,7 +130,7 @@ export function InstallGuideModal({ platform, onClose }: InstallGuideModalProps)
           </span>
           <button
             type="button"
-            className="secret-chat-close"
+            className="modal-close-btn"
             aria-label="앱 설치 안내 닫기"
             onClick={modal.close}
           >

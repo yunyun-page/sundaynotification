@@ -20,19 +20,6 @@ function toDate(iso: string | null | undefined): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-function formatKoreanDate(value: string): string | null {
-  const parsed = parseYmd(value);
-  return parsed ? `${parsed.year}년 ${parsed.month}월 ${parsed.day}일 (${parsed.weekday})` : null;
-}
-
-function formatEventPeriod(startAt: string, endAt: string): string {
-  const start = formatKoreanDate(startAt);
-  const end = formatKoreanDate(endAt);
-  if (!start) return `${startAt} ~ ${endAt}`;
-  if (!end || start === end) return start;
-  return `${start} ~ ${end}`;
-}
-
 function formatShortKoreanDate(value: string): string | null {
   const parsed = parseYmd(value);
   return parsed ? `${parsed.month}.${parsed.day} (${parsed.weekday})` : null;
@@ -41,7 +28,7 @@ function formatShortKoreanDate(value: string): string | null {
 function formatShortEventPeriod(startAt: string, endAt: string): string {
   const start = formatShortKoreanDate(startAt);
   const end = formatShortKoreanDate(endAt);
-  if (!start) return formatEventPeriod(startAt, endAt);
+  if (!start) return `${startAt} ~ ${endAt}`;
   if (!end || start === end) return start;
   return `${start} ~ ${end}`;
 }
@@ -120,10 +107,7 @@ export function EventCard({ notice, archived = false, onShare, referenceTime = n
           <span className={`specialist-badge is-${badgeState}`}>
             {EVENT_BADGE_LABEL[badgeState]}
           </span>
-          <span className="event-period">
-            <span className="event-period-full">{formatEventPeriod(notice.startAt, notice.endAt)}</span>
-            <span className="event-period-short">{formatShortEventPeriod(notice.startAt, notice.endAt)}</span>
-          </span>
+          <span className="event-period">{formatShortEventPeriod(notice.startAt, notice.endAt)}</span>
         </div>
         {/* 제목 텍스트는 화면에서 제거하되 h1 의미는 sr-only로 유지 */}
         <h1 className="sr-only">{notice.title}</h1>
