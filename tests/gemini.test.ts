@@ -7,6 +7,7 @@ import {
   GEMINI_RETRY_DELAY_MS,
   buildImageParts,
   geminiModelCandidates,
+  isGeminiHighDemandResponse,
   isGeminiModelLimitResponse,
   mimeTypeForImageUrl,
   parseGeminiSummary,
@@ -286,9 +287,9 @@ test('summarizeSundayNotice: 5xx 등 나머지 오류는 10초 간격 3회 재�
   assert.equal(calls500, 16); // 모델 4개 × (최초 1회 + 재시도 3회)
 });
 
-test('summarizeSundayNotice: 모델이 503(high demand)로 계속 실패하면 재시도 뒤 다음 모델로 폴백', async () => {
+test('summarizeSundayNotice: 모델이 503(high demand)로 계속 실패하면 1회 재시도 뒤 다음 모델로 폴백', async () => {
   // 2026-12-19 운영: 첫 모델이 "currently experiencing high demand" 503 을 반복해
-  // 같은 모델만 4회 시도하다 실패했고 다음 모델은 시도조차 하지 않아 푸시가 보류됐다.
+  // 같은 모델만 시도하다 실패했다. high demand는 1회 재시도(총 2회 시도) 후 빠르게 다음 모델로 넘어간다.
   const requestedModels: string[] = [];
   const highDemand = (async (_input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { model: string };
@@ -318,10 +319,17 @@ test('summarizeSundayNotice: 모델이 503(high demand)로 계속 실패하면 �
   assert.deepEqual(requestedModels, [
     'gemini-helium',
     'gemini-helium',
-    'gemini-helium',
-    'gemini-helium',
     'gemini-4-hydrogen',
   ]);
+});
+
+test('isGeminiHighDemandResponse: 503 + high demand 문구만 판정', () => {
+  assert.equal(
+    isGeminiHighDemandResponse(503, '{"error":{"message":"model is currently experiencing high demand"}}'),
+    true
+  );
+  assert.equal(isGeminiHighDemandResponse(503, 'overloaded'), false);
+  assert.equal(isGeminiHighDemandResponse(500, 'high demand'), false);
 });
 
 test('isGeminiModelLimitResponse: 429/quota·RESOURCE_EXHAUSTED만 모델 한도 메시지로 판정', () => {
@@ -881,7 +889,7 @@ test('syncSundayEventToKv(Gemini): 첫 모델이 503(high demand)로 실패하�
     gemini: { apiKey: 'gemini-test-key', retryDelayMs: 0 },
   });
   assert.equal(result.summary, '하이드로젠 폴백 요약');
-  assert.equal(state.geminiCalls, 5); // helium 최초 1회 + 재시도 3회, 4-hydrogen 1회
+  assert.equal(state.geminiCalls, 3); // helium 최초 1회 + high demand 재시도 1회, 4-hydrogen 1회
   assert.equal(state.pushCalls, 1);
   assert.equal((await kv.get<CachedAiSummary>(aiSummaryCacheKey(777), 'json'))?.model, 'gemini-4-hydrogen');
   assert.ok((await kv.get(KV_LAST_NOTIFIED_KEY, 'json')) !== null);

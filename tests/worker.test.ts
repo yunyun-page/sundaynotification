@@ -1893,9 +1893,13 @@ test('sync 워크플로: schedule cron이 한국 시각 09~12시(매 시 07분)�
   assert.doesNotMatch(yaml, /stale 재검증/, '온디맨드 재검증은 폐기됨 (Worker KV 읽기 전용)');
 });
 
-test('deploy 워크플로·로컬 설정: job별 timeout-minutes, engines node >=24, .dev.vars.example 에 PUSH_TEST_SECRET', async () => {
+test('deploy 워크플로·로컬 설정: 단일 job 통합·timeout-minutes·paths-ignore·sync_secrets·engines node >=24', async () => {
   const yaml = await readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf-8');
-  assert.equal(yaml.match(/timeout-minutes:\s*\d+/g)?.length, 2, 'verify·deploy 두 job 모두 상한 필요');
+  assert.equal(yaml.match(/timeout-minutes:\s*\d+/g)?.length, 1, '단일 verify-and-deploy job에 상한 필요');
+  assert.match(yaml, /paths-ignore:/);
+  assert.match(yaml, /docs\/\*\*/);
+  assert.match(yaml, /sync_secrets:/);
+  assert.match(yaml, /npx vite build && npm run postbuild/);
   assert.match(yaml, /node-version:\s*24/);
 
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf-8')) as {

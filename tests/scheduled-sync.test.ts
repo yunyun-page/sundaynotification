@@ -616,7 +616,7 @@ test('runScheduledSyncJob: 넥슨 조회가 실패해도 1분 간격 재시도�
   assert.equal(cached?.notice?.imageUrl, 'https://cdn.example.com/sunday.png');
 });
 
-test('runScheduledSyncJob: 공지가 없으면 3회까지만 시도하고 마지막 결과를 유지한다', async () => {
+test('runScheduledSyncJob: 금요일에 공지가 없으면 3회까지만 시도하고 마지막 결과를 유지한다', async () => {
   const kv = createMockKv();
   let listCalls = 0;
   const fetchImpl = nexonFetchMock({
@@ -626,10 +626,11 @@ test('runScheduledSyncJob: 공지가 없으면 3회까지만 시도하고 마지
     },
   });
 
+  const fridayNow = new Date('2026-05-29T10:07:00+09:00');
   const result = await runScheduledSyncJob({
     kv,
     apiKey: 'test-key',
-    now: JOB_NOW,
+    now: fridayNow,
     fetchImpl,
     retry: { attempts: 3, delayMs: 0 },
   });
@@ -638,6 +639,177 @@ test('runScheduledSyncJob: 공지가 없으면 3회까지만 시도하고 마지
   assert.equal(result.ok, true);
   const cached = JSON.parse(kv.map.get(KV_CACHE_KEY) ?? 'null') as { notice?: unknown } | null;
   assert.equal(cached?.notice, null);
+});
+
+test('runScheduledSyncJob: 비금요일 빈 응답은 재시도 없이 1회 종료, 조회 오류는 3회 재시도', async () => {
+  const kvEmpty = createMockKv();
+  let emptyCalls = 0;
+  const emptyResult = await runScheduledSyncJob({
+    kv: kvEmpty,
+    apiKey: 'test-key',
+    now: JOB_NOW, // 월요일
+    fetchImpl: nexonFetchMock({
+      list: () => {
+        emptyCalls++;
+        return Response.json({ event_notice: [] });
+      },
+    }),
+    retry: { attempts: 3, delayMs: 0 },
+  });
+  assert.equal(emptyResult.ok, true);
+  assert.equal(emptyCalls, 1);
+
+  const kvErr = createMockKv();
+  let errCalls = 0;
+  const errResult = await runScheduledSyncJob({
+    kv: kvErr,
+    apiKey: 'test-key',
+    now: JOB_NOW,
+    fetchImpl: nexonFetchMock({
+      list: () => {
+        errCalls++;
+        return new Response('err', { status: 503 });
+      },
+    }),
+    retry: { attempts: 3, delayMs: 0 },
+  });
+  assert.equal(errResult.ok, false);
+  assert.equal(errCalls, 3);
+});
+
+test('runScheduledSyncJob: skipped_success 이후 runPeriodicRefresh는 빈 공지 재시도를 반복하지 않는다', async () => {
+  const kv = createMockKv({
+    [KV_SYNC_STATE_KEY]: {
+      dateKst: getKstDateString(new Date('2026-05-29T10:07:00+09:00')),
+      status: 'success',
+      attempts: 1,
+      lastAttemptAt: '2026-05-29T00:07:00.000Z',
+      lastSuccessAt: '2026-05-29T00:07:00.000Z',
+      lastError: null,
+    },
+    [KV_CACHE_KEY]: {
+      fetchedAt: '2026-05-29T00:07:00.000Z',
+      notice: null,
+    },
+  });
+  let listCalls = 0;
+  const result = await runScheduledSyncJob({
+    kv,
+    apiKey: 'test-key',
+    now: new Date('2026-05-29T10:07:00+09:00'), // 금요일
+    fetchImpl: nexonFetchMock({
+      list: () => {
+        listCalls++;
+        return Response.json({ event_notice: [] });
+      },
+    }),
+    retry: { attempts: 3, delayMs: 0 },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.scheduled.action, 'skipped_success');
+  assert.equal(result.periodic.action, 'refreshed');
+  assert.equal(listCalls, 1);
+});
+
+test('createRemoteKvStore(REST API): get/404/list 페이지네이션/bulk put TTL 클램프/bulk delete 및 재시도', async () => {
+  const calls: Array<{ method: string; url: string; auth: string | null; body?: unknown }> = [];
+  let getAttempt = 0;
+  let listCall = 0;
+  const delays: number[] = [];
+
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const headers = new Headers(init?.headers);
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    calls.push({ method, url, auth: headers.get('authorization'), body });
+
+    if (method === 'GET' && url.includes('/values/sunday%3Aevent%3Av1')) {
+      getAttempt++;
+      if (getAttempt === 1) return new Response('rate limit', { status: 429 });
+      return new Response(JSON.stringify({ fetchedAt: '2026-05-25T00:00:00.000Z', notice: null }), { status: 200 });
+    }
+    if (method === 'GET' && url.includes('/values/missing')) {
+      return new Response('not found', { status: 404 });
+    }
+    if (method === 'GET' && url.includes('/keys?')) {
+      listCall++;
+      if (listCall === 1) {
+        return Response.json({
+          success: true,
+          result: [{ name: 'sunday:a' }],
+          result_info: { cursor: 'page-2' },
+        });
+      }
+      return Response.json({
+        success: true,
+        result: [{ name: 'sunday:b' }],
+        result_info: { cursor: '' },
+      });
+    }
+    if (method === 'POST' && url.endsWith('/bulk/delete')) {
+      return Response.json({ success: true, result: {} });
+    }
+    if (method === 'PUT' && url.endsWith('/bulk')) {
+      return Response.json({ success: true, result: {} });
+    }
+    return new Response('unauthorized', { status: 401 });
+  }) as typeof fetch;
+
+  const kv = createRemoteKvStore({
+    apiToken: 'tok-1',
+    accountId: 'acc-1',
+    namespaceId: 'ns-1',
+    maxAttempts: 3,
+    retryDelayMs: 10,
+    sleep: async (ms: number) => {
+      delays.push(ms);
+    },
+    fetchImpl,
+  });
+
+  assert.deepEqual(await kv.get('sunday:event:v1', 'json'), {
+    fetchedAt: '2026-05-25T00:00:00.000Z',
+    notice: null,
+  });
+  assert.deepEqual(delays, [10]);
+  assert.equal(await kv.get('missing', 'json'), null);
+  assert.deepEqual(await kv.list({ prefix: 'sunday:' }), {
+    keys: [{ name: 'sunday:a' }, { name: 'sunday:b' }],
+    list_complete: true,
+  });
+
+  await kv.delete('sunday:old');
+  await kv.put('sunday:short', '{"ok":true}', { expirationTtl: 10 });
+  await kv.flush();
+
+  const deleteCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/bulk/delete'));
+  const putCall = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/bulk'));
+  assert.deepEqual(deleteCall?.body, ['sunday:old']);
+  assert.deepEqual(putCall?.body, [{ key: 'sunday:short', value: '{"ok":true}', expiration_ttl: 60 }]);
+  assert.equal(deleteCall?.auth, 'Bearer tok-1');
+  assert.equal(putCall?.auth, 'Bearer tok-1');
+
+  // 401은 재시도하지 않고 즉시 실패한다.
+  delays.length = 0;
+  let authAttempts = 0;
+  const authKv = createRemoteKvStore({
+    apiToken: 'bad',
+    accountId: 'acc-1',
+    namespaceId: 'ns-1',
+    maxAttempts: 3,
+    retryDelayMs: 10,
+    sleep: async (ms: number) => {
+      delays.push(ms);
+    },
+    fetchImpl: (async () => {
+      authAttempts++;
+      return new Response('unauthorized', { status: 401 });
+    }) as typeof fetch,
+  });
+  await assert.rejects(() => authKv.get('k', 'json'), /HTTP 401/);
+  assert.equal(authAttempts, 1);
+  assert.deepEqual(delays, []);
 });
 
 test('runScheduledSyncJob: 이번 주 공지를 받아왔으면 일요일 종료 전까지 넥슨 조회를 멈춘다', async () => {

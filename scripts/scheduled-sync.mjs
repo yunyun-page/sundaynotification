@@ -9,7 +9,7 @@
 //   NEXON_API_KEY, GEMINI_API_KEY(선택), VAPID_PRIVATE_KEY(선택),
 //   VAPID_PUBLIC_KEY/VAPID_SUBJECT(선택, 없으면 wrangler.jsonc vars 폴백),
 //   PUSH_WEBHOOK_SECRET(선택, Discord 웹훅 HMAC 서명)
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -38,32 +38,49 @@ const BINDING = 'SUNDAY_KV';
 const MIN_EXPIRATION_TTL_SECONDS = 60;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 1000;
+const CF_KV_API_TIMEOUT_MS = 30_000;
+const CF_KV_BULK_LIMIT = 10_000;
 const RETRYABLE_WRANGLER_ERROR_RE =
-  /\b(429|500|502|503|504|520|521|522|523|524|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR_[A-Z_]+)\b|rate limit|too many requests|internal server error|bad gateway|service unavailable|gateway timeout|temporarily unavailable|overloaded|socket hang up|fetch failed|network|timeout|timed out/i;
+  /\b(429|500|502|503|504|520|521|522|523|524|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR_[A-Z_]+)\b|rate limit|too many requests|internal server error|bad gateway|service unavailable|gateway timeout|temporarily unavailable|overloaded|socket hang up|fetch failed|network|timeout|timed out|abort/i;
 
 export function isRetryableWranglerError(detail) {
   return Boolean(detail && RETRYABLE_WRANGLER_ERROR_RE.test(detail));
 }
 
-function defaultRunWrangler(args) {
-  const res = spawnSync(process.execPath, [WRANGLER_BIN, ...args], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    env: process.env,
+function defaultRunWranglerAsync(args) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [WRANGLER_BIN, ...args],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        env: process.env,
+      },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code !== 'number') {
+          reject(error);
+          return;
+        }
+        resolve({
+          status: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
+          stdout: stdout ?? '',
+          stderr: stderr ?? '',
+        });
+      }
+    );
   });
-  if (res.error) throw res.error;
-  return { status: res.status ?? 1, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
 }
 
 function wranglerDetail(res) {
   return `${res.stderr || ''}${res.stdout || ''}`.trim().slice(-1500);
 }
 
-// 원격 KV를 읽고 쓰기/삭제는 버퍼링했다가 flush()에서 bulk put/delete로 일괄 반영하는
-// 어댑터. 동기화 도중의 읽기는 버퍼를 먼저 봐 방금 쓴 값을 일관되게 읽는다.
+// 원격 KV를 읽고 쓰기/삭제는 버퍼링했다가 flush()에서 bulk put/delete로 일괄 반영하는 어댑터.
+// API 토큰/계정 ID/네임스페이스 ID가 모두 있으면 Cloudflare KV REST API로 직접 병렬 호출하고,
+// 명시적 runWrangler 주입(테스트) 또는 자격증명 부재 시에는 비동기 wrangler CLI로 폴백한다.
 export function createRemoteKvStore(options = {}) {
-  const runWrangler = options.runWrangler ?? defaultRunWrangler;
   const binding = options.binding ?? BINDING;
   const maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -73,9 +90,21 @@ export function createRemoteKvStore(options = {}) {
   const pendingDeletes = new Set();
   const remoteListCache = new Map(); // prefix -> remote key names
 
+  const explicitWrangler = options.runWrangler;
+  const apiToken = (options.apiToken ?? process.env.CLOUDFLARE_API_TOKEN ?? '').trim();
+  const accountId = (options.accountId ?? process.env.CLOUDFLARE_ACCOUNT_ID ?? '').trim();
+  const namespaceId = (options.namespaceId ?? readWranglerKvNamespaceId(binding) ?? '').trim();
+  const useRestApi = !explicitWrangler && Boolean(apiToken && accountId && namespaceId);
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const requestTimeoutMs = options.requestTimeoutMs ?? CF_KV_API_TIMEOUT_MS;
+  const runWrangler = explicitWrangler ?? defaultRunWranglerAsync;
+  const apiBase = useRestApi
+    ? `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces/${encodeURIComponent(namespaceId)}`
+    : '';
+
   async function invokeWrangler(args, { allowNotFound = false } = {}) {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const res = runWrangler(args);
+      const res = await runWrangler(args);
       if (res.status === 0) return res;
       const detail = wranglerDetail(res);
       if (allowNotFound && /404|not found/i.test(detail)) return null;
@@ -97,7 +126,73 @@ export function createRemoteKvStore(options = {}) {
     }
   }
 
+  async function invokeRestApi(url, init = {}, { allowNotFound = false, opLabel = 'kv' } = {}) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
+      let res;
+      try {
+        res = await fetchImpl(url, {
+          ...init,
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            ...(init.headers ?? {}),
+          },
+          signal: controller.signal,
+        });
+      } catch (err) {
+        clearTimeout(timer);
+        const detail = err instanceof Error ? err.message : String(err);
+        if (isRetryableWranglerError(detail) && attempt < maxAttempts) {
+          const delayMs = retryDelayMs * 2 ** (attempt - 1);
+          console.warn(
+            JSON.stringify({
+              message: 'cf_kv_api_retry',
+              op: opLabel,
+              attempt,
+              maxAttempts,
+              delayMs,
+              error: detail,
+            })
+          );
+          await sleep(delayMs);
+          continue;
+        }
+        throw new Error(`Cloudflare KV API ${opLabel} failed: ${detail}`);
+      }
+      clearTimeout(timer);
+
+      if (allowNotFound && res.status === 404) return null;
+      if (res.ok) return res;
+      const detail = (await res.text().catch(() => '')).trim().slice(-1500);
+      if (isRetryableWranglerError(`${res.status} ${detail}`) && attempt < maxAttempts) {
+        const delayMs = retryDelayMs * 2 ** (attempt - 1);
+        console.warn(
+          JSON.stringify({
+            message: 'cf_kv_api_retry',
+            op: opLabel,
+            status: res.status,
+            attempt,
+            maxAttempts,
+            delayMs,
+          })
+        );
+        await sleep(delayMs);
+        continue;
+      }
+      throw new Error(`Cloudflare KV API ${opLabel} failed (HTTP ${res.status}):\n${detail}`);
+    }
+  }
+
   async function fetchRemoteRaw(key) {
+    if (useRestApi) {
+      const res = await invokeRestApi(`${apiBase}/values/${encodeURIComponent(key)}`, { method: 'GET' }, {
+        allowNotFound: true,
+        opLabel: 'get',
+      });
+      if (res === null) return null;
+      return await res.text();
+    }
     const args = ['kv', 'key', 'get', key, '--binding', binding, '--remote'];
     const res = await invokeWrangler(args, { allowNotFound: true });
     if (res === null) return null;
@@ -115,6 +210,27 @@ export function createRemoteKvStore(options = {}) {
   }
 
   async function fetchRemoteList(prefix) {
+    if (useRestApi) {
+      const names = [];
+      let cursor = '';
+      do {
+        const params = new URLSearchParams({ limit: '1000' });
+        if (prefix) params.set('prefix', prefix);
+        if (cursor) params.set('cursor', cursor);
+        const res = await invokeRestApi(`${apiBase}/keys?${params.toString()}`, { method: 'GET' }, {
+          opLabel: 'list',
+        });
+        const payload = await res.json();
+        if (!payload?.success || !Array.isArray(payload.result)) {
+          throw new Error(`Cloudflare KV API list returned invalid payload: ${JSON.stringify(payload?.errors ?? payload)}`);
+        }
+        for (const entry of payload.result) {
+          if (entry && typeof entry.name === 'string') names.push(entry.name);
+        }
+        cursor = typeof payload.result_info?.cursor === 'string' ? payload.result_info.cursor : '';
+      } while (cursor);
+      return names;
+    }
     const args = ['kv', 'key', 'list', '--binding', binding, '--remote'];
     if (prefix) args.push('--prefix', prefix);
     const res = await invokeWrangler(args);
@@ -157,6 +273,56 @@ export function createRemoteKvStore(options = {}) {
     },
     async flush() {
       if (pendingPuts.size === 0 && pendingDeletes.size === 0) return;
+      if (useRestApi) {
+        if (pendingDeletes.size > 0) {
+          const allDeletes = [...pendingDeletes];
+          for (let i = 0; i < allDeletes.length; i += CF_KV_BULK_LIMIT) {
+            const chunk = allDeletes.slice(i, i + CF_KV_BULK_LIMIT);
+            const res = await invokeRestApi(
+              `${apiBase}/bulk/delete`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(chunk),
+              },
+              { opLabel: 'bulk_delete' }
+            );
+            const payload = await res.json().catch(() => null);
+            if (payload && payload.success === false) {
+              throw new Error(`Cloudflare KV API bulk_delete failed: ${JSON.stringify(payload.errors ?? payload)}`);
+            }
+          }
+          pendingDeletes.clear();
+        }
+        if (pendingPuts.size > 0) {
+          const entries = [...pendingPuts.entries()].map(([key, { value, expirationTtl }]) => ({
+            key,
+            value,
+            ...(expirationTtl
+              ? { expiration_ttl: Math.max(MIN_EXPIRATION_TTL_SECONDS, Math.floor(expirationTtl)) }
+              : {}),
+          }));
+          for (let i = 0; i < entries.length; i += CF_KV_BULK_LIMIT) {
+            const chunk = entries.slice(i, i + CF_KV_BULK_LIMIT);
+            const res = await invokeRestApi(
+              `${apiBase}/bulk`,
+              {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(chunk),
+              },
+              { opLabel: 'bulk_put' }
+            );
+            const payload = await res.json().catch(() => null);
+            if (payload && payload.success === false) {
+              throw new Error(`Cloudflare KV API bulk_put failed: ${JSON.stringify(payload.errors ?? payload)}`);
+            }
+          }
+          pendingPuts.clear();
+        }
+        return;
+      }
+
       const tmpDir = mkdtempSync(join(tmpdir(), 'sunday-kv-sync-'));
       try {
         if (pendingDeletes.size > 0) {
@@ -263,12 +429,13 @@ export async function runScheduledSyncJob({
     };
   }
 
+  const { fetchRetry: _ignoredRetry, ...periodicOptions } = syncOptions;
   const scheduled = await runScheduledSync(kv, apiKey, now, fetchImpl, syncOptions);
   // 평일 일일 4회 시도가 모두 소진된(skipped_exhausted) 뒤에도 수동 workflow_dispatch로
   // 복구할 수 있도록 주기 갱신(runPeriodicRefresh) 경로는 열어 둔다.
   const periodic =
     scheduled.action === 'skipped_success' || scheduled.action === 'skipped_exhausted'
-      ? await runPeriodicRefresh(kv, apiKey, now, fetchImpl, syncOptions)
+      ? await runPeriodicRefresh(kv, apiKey, now, fetchImpl, periodicOptions)
       : scheduled.action === 'failed'
         ? { action: 'skipped_after_scheduled' }
         : { action: 'skipped_fresh' };
@@ -284,13 +451,25 @@ export async function runScheduledSyncJob({
   return { scheduled, periodic, ok };
 }
 
-function readWranglerVars() {
+function readWranglerConfig() {
   try {
     const parsed = JSON.parse(readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8'));
-    return parsed.vars && typeof parsed.vars === 'object' ? parsed.vars : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
+}
+
+function readWranglerVars() {
+  const config = readWranglerConfig();
+  return config.vars && typeof config.vars === 'object' ? config.vars : {};
+}
+
+function readWranglerKvNamespaceId(binding = BINDING) {
+  const config = readWranglerConfig();
+  const list = Array.isArray(config.kv_namespaces) ? config.kv_namespaces : [];
+  const found = list.find((entry) => entry && entry.binding === binding && typeof entry.id === 'string');
+  return found ? found.id : null;
 }
 
 export function resolveSyncConfig(env = process.env) {

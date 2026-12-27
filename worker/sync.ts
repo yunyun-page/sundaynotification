@@ -32,6 +32,8 @@ export const NOTICE_REVALIDATE_MS = 15 * 60 * 1000;
 export interface FetchRetryOptions {
   attempts: number;
   delayMs: number;
+  // 정상 빈 응답(notice: null)에서도 재시도할지 여부. 미지정 시 금요일(KST)에만 true.
+  retryOnEmpty?: boolean;
 }
 
 // 스케줄 러너 기본값: 공지를 받아올 때까지 1분 간격으로 최대 3회 시도한다.
@@ -460,6 +462,7 @@ async function fetchSundayEventWithRetry(
 ): Promise<SundayEventApiResponse> {
   const attempts = Math.max(1, Math.floor(retry?.attempts ?? 1));
   const delayMs = Math.max(0, retry?.delayMs ?? 0);
+  const retryOnEmpty = retry?.retryOnEmpty ?? isKstFriday(now);
   for (let attempt = 1; ; attempt++) {
     try {
       const result = await fetchSundayEvent(
@@ -469,7 +472,7 @@ async function fetchSundayEventWithRetry(
         throwOnDetailError,
         postProcess
       );
-      if (result.notice || attempt >= attempts) return result;
+      if (result.notice || !retryOnEmpty || attempt >= attempts) return result;
       console.log(
         JSON.stringify({ message: 'nexon_notice_not_received_retry', attempt, attempts, delayMs })
       );

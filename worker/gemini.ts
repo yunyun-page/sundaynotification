@@ -18,11 +18,14 @@ export const GEMINI_MODEL_CHAIN = [
 export const GEMINI_FETCH_TIMEOUT_MS = 60_000;
 export const GEMINI_IMAGE_HEAD_TIMEOUT_MS = 10_000;
 // 모델 한도 외 오류(5xx, 타임아웃, 네트워크, 파싱 실패)는 모델별로 10초 간격으로 3회 재시도한다.
+// 단, 503 high demand 응답은 일시적 과부하가 길어지기 쉬우므로 1회만 재시도하고 다음 무료 모델로 폴백한다.
 export const GEMINI_OTHER_ERROR_RETRIES = 3;
+export const GEMINI_HIGH_DEMAND_RETRIES = 1;
 export const GEMINI_RETRY_DELAY_MS = 10_000;
 export const SUMMARY_MAX_IMAGES = 5;
 export const SUMMARY_MAX_CHARS = 300;
 export const HIGHLIGHT_MAX_ITEMS = 5;
+// 프롬프트는 40자 이내를 요청하고, 모델이 살짝 넘긴 응답은 80자에서 여유 있게 자른다.
 export const HIGHLIGHT_MAX_CHARS = 80;
 
 const GEMINI_MODEL_LIMIT_PATTERN =
@@ -31,6 +34,10 @@ const GEMINI_MODEL_LIMIT_PATTERN =
 export function isGeminiModelLimitResponse(status: number, bodyText = ''): boolean {
   if (status === 429) return true;
   return GEMINI_MODEL_LIMIT_PATTERN.test(bodyText);
+}
+
+export function isGeminiHighDemandResponse(status: number, bodyText = ''): boolean {
+  return status === 503 && /high demand/i.test(bodyText);
 }
 
 export function geminiModelCandidates(config?: GeminiConfig | null): string[] {
@@ -445,10 +452,14 @@ export async function summarizeSundayNoticeWithDiagnostics(
 
         // 401/403(인증·권한)은 다른 모델로 넘어가도 해결되지 않으므로 재시도·폴백 없이 즉시 실패한다.
         // 400/404 등 그 외 비재시도 4xx(408 제외)는 같은 모델 재시도 없이 즉시 다음 모델로 폴백한다.
+        // 503 high demand는 1회만 재시도(총 2회 시도)하고 즉시 다음 무료 모델로 폴백한다.
         const isAuthError = res.status === 401 || res.status === 403;
         const isNonRetryableClientError =
           res.status >= 400 && res.status < 500 && res.status !== 408;
-        const shouldRetryHttp = !isNonRetryableClientError && willRetry;
+        const maxRetriesForError = isGeminiHighDemandResponse(res.status, rawDetail)
+          ? GEMINI_HIGH_DEMAND_RETRIES
+          : GEMINI_OTHER_ERROR_RETRIES;
+        const shouldRetryHttp = !isNonRetryableClientError && attempt <= maxRetriesForError;
         console.error(
           JSON.stringify({
             message: 'gemini_summary_failed',
