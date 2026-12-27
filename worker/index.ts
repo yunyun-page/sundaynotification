@@ -6,8 +6,7 @@ import type { AppProps } from '../src/App.tsx';
 import type { InitialPage } from '../src/page-types.ts';
 import { createHandler } from './handler.ts';
 import type { WorkerEnv } from './handler.ts';
-import { applyMeta, applyOgTagsViaRewriter, featuredEventForPage, ogTagsForPage, pageMetadata, renderSeoData } from './seo.ts';
-import { readCachedAiSummary } from './sync.ts';
+import { applyMeta, applyOgTagsViaRewriter, ogTagsForPage, pageMetadata, renderSeoData } from './seo.ts';
 
 // 배포 버전당 불변이므로 isolate 내에서 HTML 셸을 1회만 조회해 재사용한다.
 let shellPromise: Promise<string> | null = null;
@@ -59,12 +58,9 @@ async function renderPage(
     },
   });
   // 최신 이벤트 + AI 요약 기준 동적 OG 주입 (요약/데이터 없으면 템플릿·정적 태그 폴백)
-  // AI 요약은 공유 시점이 아니라 넥슨 동기화 시점에 생성·캐시된 것만 사용한다.
-  // handler가 이미 공지에 요약을 채웠으면 ogTagsForPage가 그 값을 우선하므로 KV 재조회는 생략한다.
-  const featured = featuredEventForPage(page);
-  const needsSummaryLookup = Boolean(featured && !featured.summary?.trim());
-  const aiSummary = needsSummaryLookup && featured ? await readCachedAiSummary(env.SUNDAY_KV, featured) : null;
-  return applyOgTagsViaRewriter(response, ogTagsForPage(page, aiSummary));
+  // handler가 이미 /와 /events/:id 공지에 요약·highlights를 채우고 /events는 정적 설명만 쓰므로
+  // 여기서 KV를 다시 조회하지 않는다.
+  return applyOgTagsViaRewriter(response, ogTagsForPage(page, null));
 }
 
 const handler = createHandler({ renderPage });

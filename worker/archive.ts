@@ -107,7 +107,6 @@ export async function listArchivedNotices(
         const record = await kv.get<ArchivedSundayEvent>(key.name, 'json');
         if (!record || !record.notice || !record.refreshedAt) return null;
         if (now.getTime() - Date.parse(record.refreshedAt) > ARCHIVE_MAX_AGE_MS) {
-          await kv.delete(key.name);
           return null;
         }
         return record;
@@ -130,7 +129,6 @@ export async function getArchivedNotice(
   const record = await kv.get<ArchivedSundayEvent>(key, 'json');
   if (!record) return null;
   if (now.getTime() - Date.parse(record.refreshedAt) > ARCHIVE_MAX_AGE_MS) {
-    await kv.delete(key);
     return null;
   }
   return record;

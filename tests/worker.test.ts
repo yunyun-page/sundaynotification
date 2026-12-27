@@ -52,7 +52,7 @@ import { nextHeaderVisible } from '../src/scroll-progress.ts';
 import { isBackdropClick, nextTrapFocus } from '../src/modal-focus.ts';
 import type { FocusTarget } from '../src/modal-focus.ts';
 import { getEventBadgeState, getEventEndMs, parseKstDateTime } from '../src/event-status.ts';
-import { extractBundleAssetPath } from '../src/site-update.ts';
+import { extractBundleAssetPath, extractVersionAsset } from '../src/site-update.ts';
 import type { InitialPage } from '../src/page-types.ts';
 
 const now = new Date('2026-05-25T01:00:00+09:00');
@@ -163,16 +163,21 @@ test('saveArchivedNotice: 응답 조립용 summary는 저장하지 않음', asyn
   assert.equal(record?.notice.summary, undefined);
 });
 
-test('listArchivedNotices: 30일 초과 레코드 삭제 및 제외, 최신 종료일 순 정렬', async () => {
-  const kv = createMockKv();
+test('listArchivedNotices: 30일 초과 레코드 제외 및 읽기 경로 kv.delete 미호출, 만료 삭제는 러너 refreshDueArchivedNotices 담당', async () => {
+  const { kv, counts } = createCountingKv();
   await saveArchivedNotice(kv, sampleNotice(1), new Date(now.getTime() - 31 * day));
   await saveArchivedNotice(kv, { ...sampleNotice(2), dateEventEnd: '2026-05-20T23:59:00+09:00' }, new Date(now.getTime() - 2 * day));
   await saveArchivedNotice(kv, { ...sampleNotice(3), dateEventEnd: '2026-05-24T23:59:00+09:00' }, new Date(now.getTime() - day));
 
   const records = await listArchivedNotices(kv, now);
   assert.deepEqual(records.map((r) => r.notice.noticeId), [3, 2]);
-  assert.equal(await kv.get(`${ARCHIVE_PREFIX}1`, 'json'), null);
   assert.equal(await getArchivedNotice(kv, 1, now), null);
+  assert.equal(counts.delete, 0);
+  assert.ok(await kv.get(`${ARCHIVE_PREFIX}1`, 'json'));
+
+  await refreshDueArchivedNotices(kv, 'k', now);
+  assert.equal(counts.delete, 1);
+  assert.equal(await kv.get(`${ARCHIVE_PREFIX}1`, 'json'), null);
 });
 
 test('refreshDueArchivedNotices: 신선한 레코드는 Nexon 재조회 없이 유지', async () => {
@@ -450,7 +455,7 @@ test('pwa-install-init.js: beforeinstallprompt 조기 캡처 스크립트가 번
   assert.match(hook, /adoptDeferredPrompt\(\);/);
 });
 
-test('extractBundleAssetPath: 번들 JS 경로 추출, 없으면 null', async () => {
+test('extractBundleAssetPath/extractVersionAsset: 버전 JSON·HTML 경로 추출 및 /version.json 가시 탭 폴링 계약', async () => {
   assert.equal(
     extractBundleAssetPath('<script type="module" crossorigin src="/assets/index-AbC123.js"></script>'),
     '/assets/index-AbC123.js'
@@ -458,8 +463,17 @@ test('extractBundleAssetPath: 번들 JS 경로 추출, 없으면 null', async ()
   assert.equal(extractBundleAssetPath('<script src="/src/main.tsx"></script>'), null);
   assert.equal(extractBundleAssetPath(''), null);
 
-  // 새 번들 해시 감지 시 배너만 띄우지 않고 즉시 새로고침한다
+  assert.equal(extractVersionAsset('{"asset":"/assets/index-XyZ789.js"}'), '/assets/index-XyZ789.js');
+  assert.equal(extractVersionAsset('{"asset":"https://evil.example/a.js"}'), null);
+  assert.equal(
+    extractVersionAsset('<script type="module" src="/assets/index-AbC123.js"></script>'),
+    '/assets/index-AbC123.js'
+  );
+
+  // 정적 /version.json을 가시 탭에서만 확인하고, 새 번들 해시 감지 시 즉시 새로고침한다
   const hook = await readFile(new URL('../src/hooks/useSiteUpdate.ts', import.meta.url), 'utf8');
+  assert.match(hook, /fetch\('\/version\.json'/);
+  assert.match(hook, /visibilityState !== 'visible'/);
   assert.match(hook, /nextSrc !== currentSrc/);
   assert.match(hook, /window\.location\.reload\(\)/);
 });
@@ -1005,6 +1019,60 @@ test('GET /api/sunday-event: KV AI 요약이 있으면 summary 필드(최상위+
   };
   assert.equal(noSummaryBody.summary, null);
   assert.equal(noSummaryBody.notice?.summary, undefined);
+});
+
+test('GET /·/api/sunday-event: ai-summary KV 키 get 호출 1회, GET /events: ai-summary 0회 및 contentsHtml 미포함', async () => {
+  const notice = {
+    ...sampleNotice(1421, '특별 이벤트'),
+    dateEventEnd: '2099-01-01T23:59:00+09:00',
+    contentsHtml: '<p>숨겨야할아카이브본문</p>',
+  };
+  const endedNotice = {
+    ...sampleNotice(1420, '지난 이벤트'),
+    dateEventEnd: '2020-01-01T23:59:00+09:00',
+    contentsHtml: '<p>숨겨야할아카이브본문</p>',
+  };
+  const baseKv = createMockKv({
+    [KV_CACHE_KEY]: { fetchedAt: '2026-05-24T01:00:00.000Z', notice },
+    [`${ARCHIVE_PREFIX}1420`]: {
+      notice: endedNotice,
+      archivedAt: new Date().toISOString(),
+      refreshedAt: new Date().toISOString(),
+    },
+    [aiSummaryCacheKey(1421)]: {
+      noticeId: 1421,
+      imageUrl: notice.imageUrl,
+      contentsHash: await noticeHash(notice),
+      summary: '코인 100개를 받을 수 있어요.',
+      highlights: ['코인 100개'],
+      model: 'test-model',
+      createdAt: '2026-05-24T01:00:00.000Z',
+    },
+  });
+  const getKeys: string[] = [];
+  const trackingKv: ArchiveKv = {
+    ...baseKv,
+    async get<T>(key: string, type: 'json'): Promise<T | null> {
+      getKeys.push(key);
+      return baseKv.get<T>(key, type);
+    },
+  };
+  const app = createApp(trackingKv);
+
+  getKeys.length = 0;
+  assert.equal((await app('/api/sunday-event')).status, 200);
+  assert.equal(getKeys.filter((k) => k.startsWith('sunday:ai-summary:')).length, 1);
+
+  getKeys.length = 0;
+  assert.equal((await app('/')).status, 200);
+  assert.equal(getKeys.filter((k) => k.startsWith('sunday:ai-summary:')).length, 1);
+
+  getKeys.length = 0;
+  const archiveRes = await app('/events');
+  assert.equal(archiveRes.status, 200);
+  const archiveHtml = await archiveRes.text();
+  assert.equal(getKeys.filter((k) => k.startsWith('sunday:ai-summary:')).length, 0);
+  assert.ok(!archiveHtml.includes('숨겨야할아카이브본문'));
 });
 
 test('GET /api/sunday-event: 오래된 캐시도 재조회 없이 그대로 서빙한다 (Worker KV 읽기 전용)', async () => {

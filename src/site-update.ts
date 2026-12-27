@@ -5,3 +5,15 @@ export function extractBundleAssetPath(html: string): string | null {
   const match = /\/assets\/index-[^"]+\.js/.exec(html);
   return match ? match[0] : null;
 }
+
+export function extractVersionAsset(raw: string): string | null {
+  try {
+    const parsed = JSON.parse(raw) as { asset?: unknown };
+    if (typeof parsed?.asset === 'string' && /^\/assets\/index-[^"]+\.js$/.test(parsed.asset)) {
+      return parsed.asset;
+    }
+  } catch {
+    // JSON이 아니면 HTML 폴백으로 처리한다.
+  }
+  return extractBundleAssetPath(raw);
+}

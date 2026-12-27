@@ -48,6 +48,8 @@ export type RenderPageFn = (
 
 const MAX_BODY_BYTES = 4096;
 const ASSET_LIKE_RE = /\.[a-z0-9]+$/i;
+const STATS_PREFIX = 'push:stats:daily:v1:';
+const STATS_MAX_DAYS = 30;
 
 const API_ROUTES = [
   { method: 'GET', path: '/api/health' },
@@ -127,6 +129,10 @@ function stripHtml(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function toArchiveListItem(notice: SundayEventNotice): SundayEventNotice {
+  return { ...notice, contentsHtml: '' };
+}
+
 // 로컬 dev(localhost)에서만 운영 데이터를 실시간으로 가져온다.
 // (스냅샷 pull과 달리 매 요청 최신 운영 응답을 쓰고, 실패하면 로컬 KV로 폴백한다.)
 async function fetchLiveJson<T>(path: string): Promise<{ data: T; status: number } | null> {
@@ -162,15 +168,9 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
         { status: 503, headers: { 'Cache-Control': 'no-store' } }
       );
     }
-    const summaryText = cached.notice
-      ? (await readCachedAiSummary(env.SUNDAY_KV, cached.notice))?.summary ?? null
-      : null;
-    // A4: 홈 공지에 highlights를 붙여 내려보낸다(읽기 전용, 원본 KV 미변경).
-    let responseCache = cached;
-    if (cached.notice) {
-      const attached = await attachAiSummary(env.SUNDAY_KV, cached.notice);
-      responseCache = { ...cached, notice: attached };
-    }
+    const attached = cached.notice ? await attachAiSummary(env.SUNDAY_KV, cached.notice) : null;
+    const summaryText = attached?.summary ?? null;
+    const responseCache = attached ? { ...cached, notice: attached } : cached;
     return Response.json(toApiResponse(responseCache, now, summaryText), {
       status: 200,
       headers: {
@@ -232,19 +232,19 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
       if (live) {
         const liveList = await fetchLiveJson<{ events: SundayEventNotice[] }>('/api/sunday-events');
         if (liveList) {
-          const pastEvents = liveList.data.events.filter(
-            (event) => isEndedNotice(event, now) && (matchesQuery(event.title) || matchesQuery(stripHtml(event.contentsHtml)))
-          );
+          const pastEvents = liveList.data.events
+            .filter(
+              (event) => isEndedNotice(event, now) && (matchesQuery(event.title) || matchesQuery(stripHtml(event.contentsHtml)))
+            )
+            .map(toArchiveListItem);
           return deps.renderPage(request, env, { kind: 'archive', events: pastEvents });
         }
       }
       const records = await listArchivedNotices(env.SUNDAY_KV, now);
-      const pastRecords = records.filter((record) => isEndedNotice(record.notice, now));
-      const events = await Promise.all(
-        pastRecords
-          .filter((record) => matchesQuery(record.notice.title) || matchesQuery(stripHtml(record.notice.contentsHtml)))
-          .map((record) => attachAiSummary(env.SUNDAY_KV, record.notice))
-      );
+      const events = records
+        .filter((record) => isEndedNotice(record.notice, now))
+        .filter((record) => matchesQuery(record.notice.title) || matchesQuery(stripHtml(record.notice.contentsHtml)))
+        .map((record) => toArchiveListItem(record.notice));
       return deps.renderPage(request, env, { kind: 'archive', events });
     }
     const eventMatch = /^\/events\/(\d+)\/?$/.exec(url.pathname);
@@ -415,25 +415,37 @@ export function createHandler(deps: { renderPage: RenderPageFn }) {
     );
   }
 
-  const STATS_PREFIX = 'push:stats:daily:v1:';
+  async function handleStats(env: WorkerEnv): Promise<Response> {
+    const keyNames: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await env.SUNDAY_KV.list({ prefix: STATS_PREFIX, cursor });
+      for (const entry of page.keys) {
+        keyNames.push(entry.name);
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    keyNames.sort((a, b) => b.slice(STATS_PREFIX.length).localeCompare(a.slice(STATS_PREFIX.length)));
+    const topKeys = keyNames.slice(0, STATS_MAX_DAYS);
+    const records = await Promise.all(
+      topKeys.map(async (name): Promise<Record<string, unknown> | null> => {
+        const record = await env.SUNDAY_KV.get<Record<string, unknown>>(name, 'json');
+        return record ? { date: name.slice(STATS_PREFIX.length), ...record } : null;
+      })
+    );
+    const daily = records.filter((item): item is Record<string, unknown> => item !== null);
+    return Response.json(
+      { daily },
+      {
+        headers: {
+          'Cache-Control': 'public, max-age=60',
+          'CDN-Cache-Control': 'public, max-age=60',
+        },
+      }
+    );
+  }
 
-async function handleStats(env: WorkerEnv): Promise<Response> {
-  const daily: Array<Record<string, unknown>> = [];
-  let cursor: string | undefined;
-  do {
-    const page = await env.SUNDAY_KV.list({ prefix: STATS_PREFIX, cursor });
-    for (const entry of page.keys) {
-      const record = await env.SUNDAY_KV.get<Record<string, unknown>>(entry.name, 'json');
-      if (!record) continue;
-      daily.push({ date: entry.name.slice(STATS_PREFIX.length), ...record });
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
-  daily.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  return Response.json({ daily: daily.slice(0, 30) }, { headers: { 'Cache-Control': 'public, max-age=60' } });
-}
-
-async function handleApiRequest(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
+  async function handleApiRequest(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
     const path = url.pathname;
     const route = API_ROUTES.find((r) => r.path === path);
     if (!route) {
@@ -478,7 +490,15 @@ async function handleApiRequest(request: Request, env: WorkerEnv, url: URL): Pro
       } else {
         const records = await listArchivedNotices(env.SUNDAY_KV);
         const events = await Promise.all(records.map((record) => attachAiSummary(env.SUNDAY_KV, record.notice)));
-        response = Response.json({ events }, { headers: { 'Cache-Control': 'public, max-age=60' } });
+        response = Response.json(
+          { events },
+          {
+            headers: {
+              'Cache-Control': 'public, max-age=60',
+              'CDN-Cache-Control': 'public, max-age=60',
+            },
+          }
+        );
       }
     } else if (path === '/api/push/vapid-public-key') {
       const publicKey = env.VAPID_PUBLIC_KEY?.trim();

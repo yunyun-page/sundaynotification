@@ -371,6 +371,31 @@ test('B5: GET /api/stats 는 일별 통계를 최신순으로 30개까지 공개
   const head = await app('/api/stats', { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
+
+  // 90일 키가 있어도 최신 30개 키만 kv.get으로 조회한다.
+  const many: Record<string, unknown> = {};
+  const baseDate = Date.UTC(2026, 0, 1);
+  for (let i = 0; i < 90; i++) {
+    const date = new Date(baseDate + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    many[`push:stats:daily:v1:${date}`] = { sent: i, failed: 0, removed: 0, subscribers: 1 };
+  }
+  const manyKv = createMockKv(many);
+  let getCount = 0;
+  const countedKv: PushKvStore = {
+    ...manyKv,
+    async get<T>(key: string, type: 'json'): Promise<T | null> {
+      getCount++;
+      return manyKv.get<T>(key, type);
+    },
+  };
+  const manyRes = await createApp(countedKv)('/api/stats');
+  assert.equal(manyRes.status, 200);
+  assert.equal(manyRes.headers.get('CDN-Cache-Control'), 'public, max-age=60');
+  const manyBody = (await manyRes.json()) as { daily: Array<{ date: string; sent: number }> };
+  assert.equal(manyBody.daily.length, 30);
+  assert.equal(getCount, 30);
+  assert.equal(manyBody.daily[0]?.sent, 89);
+  assert.equal(manyBody.daily[29]?.sent, 60);
 });
 
 test('B5: 발송 결과가 일별 통계 키에 누적된다', async () => {
